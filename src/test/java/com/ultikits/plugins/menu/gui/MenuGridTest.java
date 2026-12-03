@@ -232,6 +232,27 @@ class MenuGridTest {
         assertThat(session.isOpen()).isTrue();
     }
 
+    @Test
+    void unavailableEconomyNeverQueriesBalance(ServerMock server) {
+        assertThat(EconomyUtils.isAvailable()).isFalse();
+        var player = server.addPlayer();
+        var menu = menu();
+        var paid = button(4, true);
+        paid.setPrice(15);
+        menu.getButtons().put("paid", paid);
+        screens.open(player, menu, service);
+        var time = new TestTime(server);
+        time.advanceTicks(1);
+
+        try (var economyCalls = mockStatic(EconomyUtils.class)) {
+            economyCalls.when(EconomyUtils::isAvailable).thenReturn(false);
+            assertThat(click(server, player, 4, ClickType.LEFT).isCancelled()).isTrue();
+            time.advanceTicks(3);
+            economyCalls.verify(EconomyUtils::isAvailable);
+            economyCalls.verifyNoMoreInteractions();
+        }
+    }
+
     @ParameterizedTest
     @CsvSource({"false,true,true,menu.error.not_found", "true,false,true,menu.error.no_permission_base",
             "true,true,false,menu.error.no_permission_open", "true,true,true,open"})

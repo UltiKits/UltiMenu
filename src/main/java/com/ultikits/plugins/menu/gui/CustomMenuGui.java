@@ -15,9 +15,7 @@ import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.GridSession;
-import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.utils.EconomyUtils;
 import io.papermc.paper.datacomponent.DataComponentTypes;
@@ -131,11 +129,7 @@ public final class CustomMenuGui extends DeclarativeGui {
         MenuDefinition nextMenu = target;
         if (target != null || button.isCloseOnClick()) {
             session.close();
-            session.result().thenAccept(result -> {
-                if (result instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.CLOSED_BY_CODE) {
-                    dispatch(playerCommands, consoleCommands, nextMenu);
-                }
-            });
+            session.result().thenRun(() -> dispatch(playerCommands, consoleCommands, nextMenu));
         } else if (!playerCommands.isEmpty() || !consoleCommands.isEmpty()) {
             scheduler.entity(player).run(() -> dispatch(playerCommands, consoleCommands, nextMenu));
         }

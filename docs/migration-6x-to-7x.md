@@ -1,6 +1,6 @@
 # UltiMenu: upgrading framework 6.x to 7.x
 
-Copy custom values from your previous `lang/` files to `plugins/UltiTools/pluginConfig/UltiTools-Menu/messages/<locale>.yml`. Use MiniMessage styles and the named arguments from the bundled `messages/en.yml` or `messages/zh.yml`, not `%s` or `%d`. Do not edit `messages/reference/`. Run `/ul reload UltiMenu` after changing an override.
+Copy custom values from your previous `lang/` files to `plugins/UltiTools/pluginConfig/UltiTools-Menu/messages/<locale>.yml`. Use MiniMessage styles and the named arguments from the bundled `messages/en.yml` or `messages/zh.yml`, not `%s` or `%d`. Do not edit `messages/reference/`. Run `/ul reload UltiTools-Menu` after changing an override.
 
 | New key | Old Chinese text | Old English text |
 | --- | --- | --- |

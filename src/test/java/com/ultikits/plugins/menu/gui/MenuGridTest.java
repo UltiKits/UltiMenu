@@ -8,7 +8,11 @@ import com.ultikits.plugins.menu.model.ButtonDefinition;
 import com.ultikits.plugins.menu.model.MenuDefinition;
 import com.ultikits.plugins.menu.services.MenuService;
 import com.ultikits.plugins.menu.text.LegacyConfigText;
+import com.ultikits.ultitools.abstracts.gui.declarative.core.BuildContext;
+import com.ultikits.ultitools.abstracts.gui.declarative.widgets.Container;
+import com.ultikits.ultitools.abstracts.gui.declarative.widgets.ItemDisplay;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.beans.BeanOverrides;
@@ -23,11 +27,20 @@ import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.chest.ChestListener;
 import com.ultikits.ultitools.ui.runtime.UiRuntime;
 import com.ultikits.ultitools.utils.EconomyUtils;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import me.clip.placeholderapi.PlaceholderAPI;
+import me.clip.placeholderapi.expansion.PlaceholderExpansion;
+import me.clip.placeholderapi.replacer.CharsReplacer;
+import me.clip.placeholderapi.replacer.Replacer;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Material;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -54,6 +67,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mockStatic;
 
 @UltiToolsTest(value = PluginMain.class, config = @ConfigOverride(module = PluginMain.class,
         entity = MenuConfig.class, key = "click_cooldown_ms", value = "300"))
@@ -69,6 +85,8 @@ class MenuGridTest {
     private Scheduler scheduler;
     @Autowired
     private Messages messages;
+    @Autowired
+    private ItemRenderer items;
     @Autowired
     private PluginMain plugin;
     private String counterLabel;
@@ -353,6 +371,56 @@ class MenuGridTest {
         assertThat(LegacyConfigText.plain(view.title())).isEqualTo("Welcome Steve");
         assertThat(view.getTopInventory().getItem(4).getType()).isEqualTo(Material.DIAMOND);
         assertThat(view.getTopInventory().getContents()).filteredOn(java.util.Objects::nonNull).hasSize(1);
+    }
+
+    @Test
+    void renderedIconsExpandPlaceholdersAndPreserveLegacyItalicStyles(ServerMock server) {
+        var player = server.addPlayer("Steve");
+        var menu = menu();
+        var colored = button(4, false);
+        colored.setName("&aTrade %ultimenutest_viewer%");
+        colored.setLore(List.of("&7For %ultimenutest_viewer%", "&oItalic", "No color"));
+        menu.getButtons().put("colored", colored);
+        var plain = button(5, false);
+        plain.setName("Trade");
+        menu.getButtons().put("plain", plain);
+
+        var expansion = new PlaceholderExpansion() {
+            @Override
+            public String getIdentifier() { return "ultimenutest"; }
+
+            @Override
+            public String getAuthor() { return "UltiMenu tests"; }
+
+            @Override
+            public String getVersion() { return "1.0.0"; }
+
+            @Override
+            public String onRequest(OfflinePlayer viewer, String parameter) {
+                return "viewer".equals(parameter) ? "PAPI:" + viewer.getName() : null;
+            }
+        };
+        var replacer = new CharsReplacer(Replacer.Closure.PERCENT);
+        try (var placeholders = mockStatic(PlaceholderAPI.class)) {
+            placeholders.when(() -> PlaceholderAPI.setPlaceholders(any(Player.class), anyString()))
+                    .thenAnswer(invocation -> replacer.apply(invocation.getArgument(1), invocation.getArgument(0),
+                            identifier -> expansion.getIdentifier().equals(identifier) ? expansion : null));
+            var gui = new CustomMenuGui(ui, scheduler, messages, player, menu, service, 200);
+            var tree = (Container) gui.build(BuildContext.root(player, "rendered_icons", 1));
+            var rendered = tree.getChildren().stream().map(ItemDisplay.class::cast)
+                    .collect(java.util.stream.Collectors.toMap(ItemDisplay::getSlot,
+                            display -> items.render(display.getIcon(), Locale.US)));
+            var name = rendered.get(4).getData(DataComponentTypes.CUSTOM_NAME);
+            assertThat(LegacyConfigText.plain(name)).isEqualTo("Trade PAPI:Steve");
+            assertThat(name.decoration(TextDecoration.ITALIC)).isEqualTo(TextDecoration.State.FALSE);
+
+            List<Component> lore = rendered.get(4).getData(DataComponentTypes.LORE).lines();
+            assertThat(lore).extracting(LegacyConfigText::plain).containsExactly("For PAPI:Steve", "Italic", "No color");
+            assertThat(lore).extracting(line -> line.decoration(TextDecoration.ITALIC))
+                    .containsExactly(TextDecoration.State.FALSE, TextDecoration.State.TRUE, TextDecoration.State.TRUE);
+            assertThat(rendered.get(5).getData(DataComponentTypes.CUSTOM_NAME).decoration(TextDecoration.ITALIC))
+                    .isEqualTo(TextDecoration.State.NOT_SET);
+        }
     }
 
     @ParameterizedTest

@@ -1,8 +1,8 @@
 package com.ultikits.plugins.menu;
 
 import com.ultikits.plugins.menu.model.MenuDefinition;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import org.bukkit.ChatColor;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
 import org.bukkit.entity.Player;
 
 import java.util.Objects;
@@ -53,7 +53,7 @@ public final class MenuAccess {
      * The refusal message is sent from here, in the same place the decision is made, so no caller
      * can decide correctly and then refuse nothing.
      *
-     * @param plugin the module instance, for {@code i18n} lookup of the refusal message
+     * @param messages the module catalogue for refusal messages
      * @param player the player trying to open the menu
      * @param menu   the menu being opened; never null — every caller resolves it from
      *               {@code MenuService} and handles a missing menu before reaching this method.
@@ -65,21 +65,20 @@ public final class MenuAccess {
      *         has already been told
      * @throws NullPointerException if {@code menu} is null
      */
-    public static boolean allowOpen(UltiToolsPlugin plugin, Player player, MenuDefinition menu) {
+    public static boolean allowOpen(Messages messages, Player player, MenuDefinition menu) {
         Objects.requireNonNull(menu, "menu must not be null");
 
         if (!player.hasPermission(BASE_PERMISSION)) {
             // Its own line, naming the node: without it nothing in the module opens, so it is the one
             // to grant; the per-menu line below cannot say which of the two was missing
             // (UltiKits/UltiMenu#21)
-            player.sendMessage(ChatColor.RED
-                    + String.format(plugin.i18n("menu.error.no_permission_base"), BASE_PERMISSION));
+            messages.send(player, messages.key("menu.error.no_permission_base"), Arg.string("permission", BASE_PERMISSION));
             return false;
         }
 
         String permission = menu.getPermission();
         if (permission != null && !permission.isEmpty() && !player.hasPermission(permission)) {
-            player.sendMessage(ChatColor.RED + plugin.i18n("menu.error.no_permission_open"));
+            messages.send(player, messages.key("menu.error.no_permission_open"));
             return false;
         }
 

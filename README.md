@@ -1,6 +1,6 @@
 # UltiMenu
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-6.3.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.1.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 
 UltiMenu 是基于 UltiTools-API 框架开发的自定义菜单插件模块，允许服务器管理员通过 YAML 配置文件创建任意数量的 GUI 菜单，支持按钮命令、经济扣费、子菜单跳转、物品绑定和 PlaceholderAPI 变量。
 
@@ -91,10 +91,10 @@ for players only, takes no arguments, and requires **both** `ultikits.menu.use` 
 
 ## 📦 安装
 
-1. 确保服务器已安装 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 6.3.0 或更高版本。本模块声明 `api-version: 630`，更早的框架会拒绝加载它
-2. 将 `UltiMenu-1.0.0.jar` 放入 `plugins/UltiTools/plugins/` 目录
+1. 使用 Paper 26.3、Java 25 和 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.1.0 或更高版本。本模块声明 `api-version: 710`，更早的框架会拒绝加载它
+2. 将 UltiMenu JAR 放入 `plugins/UltiTools/plugins/` 目录
 3. 重启服务器（`/ul reload` 只重载配置，不会加载新的模块 JAR）
-4. 首次启动会在 `menus/` 目录生成 `example.yml` 示例菜单，语言与服务器的 `language` 设置一致（目前有中文和英文；其它语言使用英文版），已有的 `menus/` 目录不会被改动 / On first start, `menus/example.yml` is created in the server's `language` (Chinese or English; any other language gets the English one); an existing `menus/` folder is never touched
+4. 首次启动会按框架 `language`（设为 `auto` 时按 `fallback-language`）生成 `menus/example.yml`，支持中文和英文，其他语言使用英文示例。已有的 `menus/` 目录不会被改动
 
 **或通过 UPM 安装:**
 ```
@@ -182,9 +182,13 @@ buttons:
 
 ## 🌍 多语言支持
 
-UltiMenu 支持多语言，语言文件位于 `lang/` 目录：
-- `lang/zh.json` - 简体中文
-- `lang/en.json` - English
+模块自带简体中文和英文文案（`messages/zh.yml`、`messages/en.yml`）。框架设为 `language: auto` 时，菜单默认标题和聊天回复按玩家客户端语言显示，控制台和日志使用 `fallback-language`。服主自己写的标题、物品名和 Lore 不自动翻译。
+
+### 从 UltiTools 6.x 升级
+
+- 先备份 UltiTools 数据和配置，再替换 JAR 并重启。UltiMenu 不单独持久化物品；框架 7.x 写出的物品数据无法用 6.x 读取，回退时恢复升级前备份。
+- 菜单 YAML 里的 `&` 颜色码仍有效。若安装 PlaceholderAPI，必须使用 **2.12.3 或更高版本**。
+- 不会自动导入旧 `lang/` 自定义文案。按 [迁移对照表](docs/migration-6x-to-7x.md) 把改过的内容抄到 `plugins/UltiTools/pluginConfig/UltiTools-Menu/messages/<locale>.yml`，改用 MiniMessage 和命名参数，然后运行 `/ul reload UltiTools-Menu`。
 
 ## 📄 开源协议
 

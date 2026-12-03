@@ -1,30 +1,37 @@
 package com.ultikits.plugins.menu.services;
 
+import com.ultikits.plugins.menu.gui.MenuScreens;
 import com.ultikits.plugins.menu.model.ButtonDefinition;
 import com.ultikits.plugins.menu.model.MenuDefinition;
+import com.ultikits.plugins.menu.text.LegacyConfigText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.LocaleResolver;
+import com.ultikits.ultitools.text.Messages;
+import net.kyori.adventure.audience.Audience;
 import org.bukkit.Material;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import com.ultikits.ultitools.annotations.Service;
 
-import javax.annotation.Nullable;
+import org.jetbrains.annotations.Nullable;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.util.*;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
-import java.util.stream.Collectors;
 
 /**
  * Implementation of MenuService.
- * MenuService的实现
  */
 @Service
 public class MenuServiceImpl implements MenuService {
     private final UltiToolsPlugin plugin;
     private final PluginLogger logger;
+    private final Messages messages;
+    private final LocaleResolver localeResolver;
     private final Map<String, MenuDefinition> menus = new HashMap<>();
     private final MenuCommandRegistry menuCommands;
 
@@ -36,10 +43,12 @@ public class MenuServiceImpl implements MenuService {
     /** The example menu copied when the jar ships none for the server's language. */
     private static final String EXAMPLE_MENU_FALLBACK = "menus/en/example.yml";
 
-    public MenuServiceImpl(UltiToolsPlugin plugin) {
+    public MenuServiceImpl(UltiToolsPlugin plugin, Messages messages, LocaleResolver localeResolver, MenuScreens screens) {
         this.plugin = plugin;
         this.logger = plugin.getLogger();
-        this.menuCommands = new MenuCommandRegistry(plugin, this);
+        this.messages = messages;
+        this.localeResolver = localeResolver;
+        this.menuCommands = new MenuCommandRegistry(plugin, messages, this, screens);
         loadMenus();
     }
 
@@ -56,7 +65,7 @@ public class MenuServiceImpl implements MenuService {
 
         File[] files = menusFolder.listFiles((dir, name) -> name.endsWith(".yml"));
         if (files == null || files.length == 0) {
-            logger.warn(plugin.i18n("menu.log.no_files"));
+            logger.warn(serverText("menu.log.no_files"));
             menuCommands.replace(loadedByFile);
             return;
         }
@@ -70,16 +79,16 @@ public class MenuServiceImpl implements MenuService {
                     menu.setFileName(menuName);
                     menus.put(menuName, menu);
                     loadedByFile.put(file.getName(), menu);
-                    logger.info(String.format(plugin.i18n("menu.log.loaded"), menuName));
+                    logger.info(serverText("menu.log.loaded", Arg.string("menu", menuName)));
                     loadedCount++;
                 }
             } catch (Exception e) {
-                logger.warn(String.format(plugin.i18n("menu.log.load_failed"), file.getName(), e.getMessage()));
+                logger.warn(serverText("menu.log.load_failed", Arg.string("file", file.getName()), Arg.string("reason", String.valueOf(e.getMessage()))));
             }
         }
 
         menuCommands.replace(loadedByFile);
-        logger.info(String.format(plugin.i18n("menu.log.loaded_count"), loadedCount));
+        logger.info(serverText("menu.log.loaded_count", Arg.number("count", loadedCount)));
     }
 
     /** Removes only this service's command instances when the framework unloads its container. */
@@ -111,7 +120,7 @@ public class MenuServiceImpl implements MenuService {
 
     @Override
     public String getName() {
-        return plugin.i18n("menu.service.name");
+        return serverText("menu.service.name");
     }
 
     @Override
@@ -136,15 +145,14 @@ public class MenuServiceImpl implements MenuService {
      * 2026-09-25 for the example kit (UltiKits/UltiKits#33), applied here: the single shipped file was
      * English under {@code language: zh} (UltiKits/UltiMenu#26). A folder that already exists is never
      * touched, so existing installs keep the menus they have.
-     * <p>
-     * 首次启动时按服务器语言复制示例菜单；没有对应语言时使用英文版；已有的菜单文件夹不受影响。
      */
     private void copyExampleMenu(File folder) {
         ClassLoader loader = MenuServiceImpl.class.getClassLoader();
-        String language = plugin.getLanguageCode();
+        String language = localeResolver.resolve(Audience.empty()).toLanguageTag();
+        String localized = "menus/" + language + "/example.yml";
         String resource = EXAMPLE_MENU_FALLBACK;
-        if (language != null && loader.getResource("menus/" + language + "/example.yml") != null) {
-            resource = "menus/" + language + "/example.yml";
+        if (loader.getResource(localized) != null) {
+            resource = localized;
         }
         try (InputStream is = loader.getResourceAsStream(resource)) {
             File exampleFile = new File(folder, "example.yml");
@@ -152,27 +160,27 @@ public class MenuServiceImpl implements MenuService {
                 Files.copy(is, exampleFile.toPath());
             }
         } catch (IOException e) {
-            logger.warn(String.format(plugin.i18n("menu.log.copy_example_failed"), e.getMessage()));
+            logger.warn(serverText("menu.log.copy_example_failed", Arg.string("reason", String.valueOf(e.getMessage()))));
         }
     }
 
     /**
      * Parse a menu definition from YAML file.
-     * 从YAML文件解析菜单定义
      *
      * @param file the YAML file
      * @return parsed MenuDefinition or null if invalid
      */
     @Nullable
-    private MenuDefinition parseMenuFile(File file) {
-        YamlConfiguration config = YamlConfiguration.loadConfiguration(file);
+    private MenuDefinition parseMenuFile(File file) throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.load(file);
         // Before any validation, so a file that then fails to load is still reported.
         warnIfRemovedKeysPresent(config, file);
 
         // Validate size
         int size = config.getInt("size", 27);
         if (size < 9 || size > 54 || size % 9 != 0) {
-            logger.warn(String.format(plugin.i18n("menu.log.invalid_size"), size, file.getName()));
+            logger.warn(serverText("menu.log.invalid_size", Arg.number("size", size), Arg.string("file", file.getName())));
             return null;
         }
 
@@ -185,15 +193,18 @@ public class MenuServiceImpl implements MenuService {
             if (command instanceof String && ((String) command).matches("[a-zA-Z][a-zA-Z0-9_-]{0,31}")) {
                 menu.setOpenCommand(((String) command).toLowerCase(Locale.ROOT));
             } else {
-                logger.warn(String.format(plugin.i18n("menu.log.invalid_open_command"), file.getName()));
+                logger.warn(serverText("menu.log.invalid_open_command", Arg.string("file", file.getName())));
             }
         }
 
         // Parse bind-item
         String bindItemStr = config.getString("bind-item");
         if (bindItemStr != null) {
-            Material bindMaterial = parseMaterial(bindItemStr);
-            if (bindMaterial != null) {
+            Material bindMaterial = Material.matchMaterial(bindItemStr);
+            if (bindMaterial == null || bindMaterial.isAir() || !bindMaterial.isItem()) {
+                logger.warn(serverText(bindMaterial == null ? "menu.log.bind_unknown_material" : "menu.log.bind_not_item",
+                        Arg.string("file", file.getName()), Arg.string("material", bindItemStr)));
+            } else {
                 menu.setBindItem(bindMaterial);
             }
         }
@@ -242,13 +253,12 @@ public class MenuServiceImpl implements MenuService {
      */
     private void warnIfRemovedKeysPresent(YamlConfiguration config, File file) {
         if (config.contains(REMOVED_COMMAND_KEY)) {
-            logger.warn(String.format(plugin.i18n("menu.log.removed_command_key"), REMOVED_COMMAND_KEY, file.getPath()));
+            logger.warn(serverText("menu.log.removed_command_key", Arg.string("key", REMOVED_COMMAND_KEY), Arg.string("file", file.getPath())));
         }
     }
 
     /**
      * Parse a button definition from configuration section.
-     * 从配置节解析按钮定义
      *
      * @param section the configuration section
      * @param buttonId the button ID
@@ -264,13 +274,14 @@ public class MenuServiceImpl implements MenuService {
         // Parse item material (required)
         String itemStr = section.getString("item");
         if (itemStr == null) {
-            logger.warn(String.format(plugin.i18n("menu.log.button_no_item"), buttonId, fileName));
+            logger.warn(serverText("menu.log.button_no_item", Arg.string("button", buttonId), Arg.string("file", fileName)));
             return null;
         }
 
-        Material material = parseMaterial(itemStr);
-        if (material == null) {
-            logger.warn(String.format(plugin.i18n("menu.log.button_invalid_material"), buttonId, fileName, itemStr));
+        Material material = Material.matchMaterial(itemStr);
+        if (material == null || material.isAir() || !material.isItem()) {
+            logger.warn(serverText(material == null ? "menu.log.button_invalid_material" : "menu.log.button_not_item",
+                    Arg.string("button", buttonId), Arg.string("file", fileName), Arg.string("material", itemStr)));
             return null;
         }
 
@@ -291,19 +302,7 @@ public class MenuServiceImpl implements MenuService {
         return button;
     }
 
-    /**
-     * Parse a Material from string, handling legacy names if needed.
-     * 从字符串解析Material，必要时处理旧版名称
-     *
-     * @param materialName the material name
-     * @return the Material or null if invalid
-     */
-    @Nullable
-    private Material parseMaterial(String materialName) {
-        try {
-            return Material.valueOf(materialName.toUpperCase());
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+    private String serverText(String key, Arg... args) {
+        return LegacyConfigText.plain(messages.render(messages.key(key), Audience.empty(), args));
     }
 }

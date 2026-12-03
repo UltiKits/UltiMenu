@@ -1,59 +1,76 @@
 package com.ultikits.plugins.menu.services;
 
-import com.ultikits.plugins.menu.gui.CustomMenuGui;
-import com.ultikits.plugins.menu.i18n.CatalogueText;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.plugins.menu.MenuAccess;
+import com.ultikits.plugins.menu.MenuTestFiles;
+import com.ultikits.plugins.menu.MenuTestLog;
+import com.ultikits.plugins.menu.PluginMain;
+import com.ultikits.plugins.menu.text.LegacyConfigText;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.PreDestroy;
-import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
-import org.bukkit.Bukkit;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.text.MessageAssertions;
+import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
 import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
-import org.bukkit.command.SimpleCommandMap;
-import org.bukkit.entity.Player;
+import org.bukkit.command.CommandMap;
+import org.bukkit.command.PluginCommand;
+import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.MockedConstruction;
-import org.mockito.MockedStatic;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.command.ConsoleCommandSenderMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
+import java.util.logging.Level;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
 
+@UltiToolsTest(PluginMain.class)
 class MenuCommandBindingTest {
-    @TempDir Path directory;
-    private UltiToolsPlugin plugin;
-    private PluginLogger logger;
-    private SimpleCommandMap map;
-    private MockedStatic<Bukkit> bukkit;
-    private Player player;
+    @Autowired
+    private PluginMain plugin;
+    @Autowired
+    private MenuService service;
+    @Autowired
+    private Messages messages;
+    private Path directory;
+    private MenuTestLog log;
+    private CommandMap map;
+    private PlayerMock player;
+    private Plugin framework;
+    private TestTime time;
 
     @BeforeEach
-    void setUp() throws Exception {
-        plugin = mock(UltiToolsPlugin.class);
-        logger = mock(PluginLogger.class);
-        when(plugin.getLogger()).thenReturn(logger);
-        when(plugin.getResourceFolderPath()).thenReturn(directory.toString());
-        when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
-        Files.createDirectories(directory.resolve("menus"));
-        map = new SimpleCommandMap(mock(org.bukkit.Server.class), new java.util.HashMap<>());
-        player = mock(Player.class);
-        bukkit = mockStatic(Bukkit.class);
-        bukkit.when(Bukkit::getCommandMap).thenReturn(map);
-        bukkit.when(Bukkit::getOnlinePlayers).thenReturn(Collections.singletonList(player));
+    void setUp(ServerMock server) throws Exception {
+        MenuTestLog.language("en", "en");
+        directory = MenuTestFiles.emptyMenus(plugin).getParent();
+        map = server.getCommandMap();
+        player = server.addPlayer();
+        framework = server.getPluginManager().getPlugin("UltiTools");
+        time = new TestTime(server);
+        service.reload();
+        log = new MenuTestLog();
     }
 
     @AfterEach
-    void tearDown() { bukkit.close(); }
+    void tearDown() {
+        ((MenuServiceImpl) service).unregisterMenuCommands();
+        for (var label : new String[]{"shop", "ultimenu:shop", "store", "ultimenu:store"}) {
+            map.getKnownCommands().remove(label);
+        }
+        log.close();
+    }
 
     private void write(String file, String yaml) throws Exception {
         Files.write(directory.resolve("menus").resolve(file), yaml.getBytes(StandardCharsets.UTF_8));
@@ -61,7 +78,8 @@ class MenuCommandBindingTest {
 
     private MenuServiceImpl load(String yaml) throws Exception {
         write("shop.yml", yaml);
-        return new MenuServiceImpl(plugin);
+        service.reload();
+        return (MenuServiceImpl) service;
     }
 
     private void destroy(MenuServiceImpl service) throws Exception {
@@ -85,8 +103,7 @@ class MenuCommandBindingTest {
         assertThat(map.getCommand("legacy")).isNull();
         assertThat(new String(Files.readAllBytes(directory.resolve("menus/shop.yml")), StandardCharsets.UTF_8))
                 .isEqualTo(yaml);
-        verify(logger).warn(contains("'command'"));
-        verify(player).updateCommands();
+        assertThat(log.messages(Level.WARNING)).singleElement().asString().contains("'command'");
     }
 
     @Test
@@ -100,7 +117,7 @@ class MenuCommandBindingTest {
         assertThat(map.getCommand("ultimenu:shop")).isNull();
         assertThat(map.getCommand("store")).isNotNull();
         old.execute(player, "shop", new String[0]);
-        verify(player, never()).hasPermission(anyString());
+        assertThat(player.nextComponentMessage()).isNull();
         write("shop.yml", "size: 10\nopen-command: store\n");
         service.reload();
         assertThat(map.getCommand("store")).isNull();
@@ -114,16 +131,14 @@ class MenuCommandBindingTest {
 
     @Test
     void reloadRemovalAndFileRenameFollowCurrentDefinition() throws Exception {
-        MenuServiceImpl service = load("open-command: shop\n");
+        MenuServiceImpl service = load("open-command: shop\ntitle: Renamed shop\n");
         assertThat(map.getCommand("shop")).isNotNull();
         Files.move(directory.resolve("menus/shop.yml"), directory.resolve("menus/renamed.yml"));
         service.reload();
-        when(player.hasPermission("ultikits.menu.use")).thenReturn(true);
-        try (MockedConstruction<CustomMenuGui> gui = mockConstruction(CustomMenuGui.class)) {
-            map.getCommand("shop").execute(player, "shop", new String[0]);
-            assertThat(gui.constructed()).hasSize(1);
-            verify(gui.constructed().get(0)).open();
-        }
+        player.addAttachment(framework, MenuAccess.BASE_PERMISSION, true);
+        map.getCommand("shop").execute(player, "shop", new String[0]);
+        time.advanceTicks(1);
+        assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isEqualTo("Renamed shop");
         write("renamed.yml", "title: no binding\n");
         service.reload();
         assertThat(map.getCommand("shop")).isNull();
@@ -135,42 +150,40 @@ class MenuCommandBindingTest {
         MenuServiceImpl service = load("open-command: shop\n");
         assertThat(map.getCommand("shop")).isNull();
         assertThat(service.getAllMenus()).hasSize(2);
-        verify(logger).warn(argThat((String message) -> message.contains("shop.yml") && message.contains("other.yml")));
+        assertThat(log.messages(Level.WARNING)).singleElement().asString().contains("shop.yml", "other.yml");
     }
 
     @Test
     void refusesReservedMenuBeforeFrameworkRegistersIt() throws Exception {
+        var existing = map.getCommand("menu");
         load("open-command: menu\n");
-        assertThat(map.getCommand("menu")).isNull();
-        verify(logger).warn(argThat((String message) -> message.contains("shop.yml") && message.contains("UltiMenu /menu")));
+        assertThat(map.getCommand("menu")).isSameAs(existing);
+        assertThat(log.messages(Level.WARNING)).singleElement().asString().contains("shop.yml", "UltiMenu /menu");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"shop", "ultimenu:shop"})
     void neverReplacesAnotherOwnersBareOrFallbackLabel(String label) throws Exception {
-        Command external = mock(Command.class);
-        when(external.getName()).thenReturn("foreign");
+        Command external = foreignCommand();
         map.getKnownCommands().put(label, external);
         load("open-command: shop\n");
         assertThat(map.getCommand(label)).isSameAs(external);
         assertThat(map.getKnownCommands().values()).doesNotContainNull();
-        verify(logger).warn(argThat((String message) -> message.contains("shop.yml") && message.contains("foreign")));
+        assertThat(log.messages(Level.WARNING)).singleElement().asString().contains("shop.yml", "foreign");
         if (!label.equals("shop")) assertThat(map.getCommand("shop")).isNull();
     }
 
     @Test
     void pluginCollisionNamesPluginAndExecutorAndCanRecoverOnReload() throws Exception {
-        org.bukkit.command.PluginCommand external = mock(org.bukkit.command.PluginCommand.class);
-        org.bukkit.plugin.Plugin owner = mock(org.bukkit.plugin.Plugin.class);
-        org.bukkit.command.CommandExecutor executor = mock(org.bukkit.command.CommandExecutor.class);
-        when(external.getPlugin()).thenReturn(owner);
-        when(owner.getName()).thenReturn("ForeignPlugin");
-        when(external.getName()).thenReturn("shop");
-        when(external.getExecutor()).thenReturn(executor);
+        var constructor = PluginCommand.class.getDeclaredConstructor(String.class, Plugin.class);
+        constructor.setAccessible(true);
+        var external = constructor.newInstance("shop", MockBukkit.createMockPlugin("ForeignPlugin"));
+        CommandExecutor executor = (sender, command, label, arguments) -> true;
+        external.setExecutor(executor);
         map.getKnownCommands().put("shop", external);
         MenuServiceImpl service = load("open-command: shop\n");
-        verify(logger).warn(argThat((String message) -> message.contains("ForeignPlugin")
-                && message.contains(executor.getClass().getName()) && message.contains("shop.yml")));
+        assertThat(log.messages(Level.WARNING)).singleElement().asString()
+                .contains("ForeignPlugin", executor.getClass().getName(), "shop.yml");
         assertThat(map.getCommand("shop")).isSameAs(external);
         map.getKnownCommands().remove("shop");
         service.reload();
@@ -182,13 +195,13 @@ class MenuCommandBindingTest {
         MenuServiceImpl service = load("open-command: shop\n");
         Command original = map.getCommand("shop");
         assertThat(original).isNotNull();
-        Command replacement = mock(Command.class);
+        Command replacement = foreignCommand();
         map.getKnownCommands().put("shop", replacement);
         destroy(service);
         assertThat(map.getCommand("shop")).isSameAs(replacement);
         assertThat(map.getCommand("ultimenu:shop")).isNull();
         original.execute(player, "shop", new String[0]);
-        verify(player, never()).hasPermission(anyString());
+        assertThat(player.nextComponentMessage()).isNull();
         destroy(service);
     }
 
@@ -197,33 +210,36 @@ class MenuCommandBindingTest {
         load("open-command: shop\n");
         Command command = map.getCommand("shop");
         assertThat(command).isNotNull();
-        CommandSender console = mock(CommandSender.class);
+        var console = new ConsoleCommandSenderMock();
         command.execute(console, "shop", new String[0]);
-        verify(console).sendMessage(contains("Only players can open menus!"));
+        assertThat(LegacyConfigText.plain(console.nextComponentMessage())).isEqualTo("Only players can open menus!");
         command.execute(player, "ultimenu:shop", new String[]{"extra"});
-        verify(player).sendMessage(contains("Usage: /ultimenu:shop"));
-        verify(player, never()).hasPermission(anyString());
+        expect("menu.command.usage", Arg.string("label", "ultimenu:shop"));
+        assertThat(player.nextComponentMessage()).isNull();
         assertThat(command.tabComplete(player, "shop", new String[]{""})).isEmpty();
     }
 
     @Test
     void sharesBaseAndMenuPermissionsAndOpensOnlyWhenBothHold() throws Exception {
-        load("open-command: shop\npermission: shop.vip\n");
+        load("open-command: shop\npermission: shop.vip\ntitle: Shop test\n");
         Command command = map.getCommand("shop");
         assertThat(command).isNotNull();
-        try (MockedConstruction<CustomMenuGui> gui = mockConstruction(CustomMenuGui.class)) {
-            command.execute(player, "shop", new String[0]);
-            verify(player).sendMessage(contains("need ultikits.menu.use"));
-            assertThat(gui.constructed()).isEmpty();
-            when(player.hasPermission("ultikits.menu.use")).thenReturn(true);
-            command.execute(player, "shop", new String[0]);
-            verify(player).sendMessage(contains("You don't have permission to open this menu!"));
-            assertThat(gui.constructed()).isEmpty();
-            when(player.hasPermission("shop.vip")).thenReturn(true);
-            command.execute(player, "shop", new String[0]);
-            assertThat(gui.constructed()).hasSize(1);
-            verify(gui.constructed().get(0)).open();
-        }
+        var previous = player.getOpenInventory().getTopInventory();
+        var permission = player.addAttachment(framework);
+        permission.setPermission(MenuAccess.BASE_PERMISSION, false);
+        command.execute(player, "shop", new String[0]);
+        expect("menu.error.no_permission_base", Arg.string("permission", MenuAccess.BASE_PERMISSION));
+        time.advanceTicks(1);
+        assertThat(player.getOpenInventory().getTopInventory()).isSameAs(previous);
+        permission.setPermission(MenuAccess.BASE_PERMISSION, true);
+        command.execute(player, "shop", new String[0]);
+        expect("menu.error.no_permission_open");
+        time.advanceTicks(1);
+        assertThat(player.getOpenInventory().getTopInventory()).isSameAs(previous);
+        permission.setPermission("shop.vip", true);
+        command.execute(player, "shop", new String[0]);
+        time.advanceTicks(1);
+        assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isEqualTo("Shop test");
     }
 
     @ParameterizedTest
@@ -232,7 +248,7 @@ class MenuCommandBindingTest {
         MenuServiceImpl service = load("open-command: " + value + "\n");
         assertThat(service.getMenu("shop")).isNotNull();
         assertThat(map.getCommand("shop")).isNull();
-        verify(logger).warn(argThat((String message) -> message.contains("open-command") && message.contains("shop.yml")));
+        assertThat(log.messages(Level.WARNING)).singleElement().asString().contains("open-command", "shop.yml");
     }
 
     @ParameterizedTest
@@ -240,6 +256,19 @@ class MenuCommandBindingTest {
     void emptyBindingIsDisabledWithoutWarning(String value) throws Exception {
         load("open-command: " + value + "\n");
         assertThat(map.getCommand("shop")).isNull();
-        verify(logger, never()).warn(anyString());
+        assertThat(log.messages(Level.WARNING)).isEmpty();
+    }
+
+    private void expect(String key, Arg... args) {
+        new MessageAssertions(messages).assertMessage(player, messages.key(key), args);
+    }
+
+    private static Command foreignCommand() {
+        return new Command("foreign") {
+            @Override
+            public boolean execute(CommandSender sender, String label, String[] arguments) {
+                return true;
+            }
+        };
     }
 }

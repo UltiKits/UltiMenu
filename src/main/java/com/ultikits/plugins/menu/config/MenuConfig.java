@@ -11,7 +11,8 @@ import lombok.Setter;
 @Setter
 @ConfigEntity("config/config.yml")
 public class MenuConfig extends AbstractConfigEntity {
-    @ConfigEntry(path = "click_cooldown_ms", comment = "Global click debounce in milliseconds / 全局点击防抖毫秒数")
+    @ConfigEntry(path = "click_cooldown_ms", comment = "{menu.config.click_cooldown_ms}",
+            previousComments = "Global click debounce in milliseconds / 全局点击防抖毫秒数")
     @Range(min = 50, max = 5000)
     private int clickCooldownMs = 200;
 

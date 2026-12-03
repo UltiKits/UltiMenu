@@ -121,17 +121,14 @@ requires it again before the GUI is built. That is deliberate and is not a secon
 framework gate protects this one class, while the module's rule has to hold for the bound-item
 and `open-menu` paths too, which do not pass through it (see
 `ultimenu.config.menu-definition.permission`).
-`CommandManager#registerAll` (`plugin.i18n(cmdExecutor.description())`) runs this
-description key through `i18n(...)` before handing it to Bukkit as the registered command's own
-description, so it follows the `language` setting: `Menu management command` under `language: en`.
+The framework resolves the command's description key from the module's `Messages` catalogue
+when registering the command: `Menu management command` with an English server locale.
 Before `UltiKits/UltiMenu#11` was fixed the description was a Chinese sentence with no `lang/en.json`
 entry, so it stayed Chinese under every language, as did `ultimenu.menu.quick-open`'s console refusal.
 
-**Note on `/menu help` and bare `/menu`:** `BaseCommandExecutor#onCommand` short-circuits a literal
-`help` argument to `MenuCommands#handleHelp` before format-matching runs (the same short-circuit
-the framework's own `FEATURES.md` documents for `/ul help`). `handleHelp` sends a header and four
-command lines through `i18n(...)`, like every player-facing line of this module's four real commands
-below, so `/menu help` follows the `language` setting (exercised by `ultimenu.i18n.language` in
+**Note on `/menu help` and bare `/menu`:** the framework registers its help route separately from
+the module's mappings. `MenuCommands#handleHelp` sends a header and four command lines through
+`Messages`, so `/menu help` follows the recipient locale (exercised by `ultimenu.i18n.language` in
 `UAT-CHECKLIST.md`); before 6.3.0 these five lines were fixed Chinese text. The static command-row count is fixed at
 exactly 4 (matching the 4 real `@CmdMapping` sites 1:1), with no added short-circuit-only row, the
 same deliberate scope decision `Modules/UltiChat/FEATURES.md` records for its own `help`
@@ -139,18 +136,14 @@ short-circuits.
 
 **Note on the reserved-name guard in `onQuickOpen`:** the method returns early, doing nothing, if
 `name` case-insensitively equals `list`, `reload`, `open`, or `help` — a defensive guard against
-the wildcard `<name>` mapping "stealing" those words from the other three mappings. Under this
-framework's scored format matching (exact literal 10 pts, `<param>` 1 pt, exact-length bonus 5,
-documented in the framework's own `CLAUDE.md`), a literal `/menu list` already scores higher against
-the `list` mapping than against `<name>` before this guard ever runs, so the guard is unreachable
-in practice; this is a source-level observation, not a testable behaviour, and no checklist row
-below exercises it.
+the wildcard `<name>` mapping treating a command name as a menu name. The framework's Brigadier
+tree gives an exact literal such as `list` priority over the argument node.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
 | ultimenu.menu.list | List every loaded menu's file name and (color-translated) title | command | `/menu list` | ultikits.menu.use | both | player | brief | MenuCommands#onList |
-| ultimenu.menu.open | Open a named menu by its file-stem name, refusing a console sender before doing any work (`@CmdTarget(PLAYER)` on this mapping — Bukkit's own `SenderTypeValidator` rejects console here, not a hand-written check) | command | `/menu open <name>` | ultikits.menu.use | player | player | brief | MenuCommands#onOpen |
-| ultimenu.menu.quick-open | Shorthand for `ultimenu.menu.open`: open a named menu directly as `/menu <name>`. Accepts `@CmdTarget(BOTH)` at the mapping (unlike `onOpen`) and hand-checks `sender instanceof Player` itself, sending an i18n-keyed refusal to a console sender instead of relying on the framework's sender-type validator — see `ultimenu.menu.quick-open.neg-console` in `UAT-CHECKLIST.md`; the refusal follows the `language` setting (`Only players can open menus!` under `language: en`), which before `UltiKits/UltiMenu#11` was fixed it did not | command | `/menu <name>` | ultikits.menu.use | both | player | brief | MenuCommands#onQuickOpen |
+| ultimenu.menu.open | Open a named menu by its file-stem name, refusing a console sender before doing any work (the command returns the framework's standard player-only reply) | command | `/menu open <name>` | ultikits.menu.use | player | player | brief | MenuCommands#onOpen |
+| ultimenu.menu.quick-open | Shorthand for `ultimenu.menu.open`: open a named menu directly as `/menu <name>`. Both routes are reachable from the console only to preserve their player-only refusals; neither suggests menu names there. This route sends the module's `Only players can open menus!` in English, rather than the framework's standard message; see `ultimenu.menu.quick-open.neg-console` in `UAT-CHECKLIST.md` | command | `/menu <name>` | ultikits.menu.use | both | player | brief | MenuCommands#onQuickOpen |
 | ultimenu.menu.reload | Reload every menu definition file from disk (see `ultimenu.config.menu-definition.*` below for what "definition" covers) and report the new menu count. Gated by TWO permission checks — see this row's own Permission cell for the mechanism split | command | `/menu reload` | ultikits.menu.use + ultikits.menu.admin (hand-checked, not framework-validated) | both | admin | brief | MenuCommands#onReload |
 
 ## Dedicated Menu Commands
@@ -177,16 +170,16 @@ undefined `HashMap` iteration order — `MenuServiceImpl#menus` is a plain `Hash
 
 ## GUI Rendering
 
-`CustomMenuGui` (`com.ultikits.plugins.menu.gui.CustomMenuGui`, package `com.ultikits.plugins.menu.gui`)
-— the one class excluded from this module's JaCoCo `check` gate, and this module's primary
+The GUI package (`CustomMenuGui` and `MenuScreens`)
+is excluded from this module's existing JaCoCo `check` gate and is the primary
 demonstration of the pixel evidence channel: nothing about
 "does the menu look right" is answerable at the protocol layer. Every button placed in the GUI
 carries its own click handler assembled from the button's own configuration (see the
 `menu-definition` `buttons.*` config rows) — permission, price, player/console commands,
-close-on-click, and an optional sub-menu link, all inside one `handleButtonClick` method, applied
-in that fixed order: debounce → button permission → resolve and authorise the sub-menu (if the
-button sets `open-menu`) → economy → player commands → console commands → navigate to the
-sub-menu (returning before the close-on-click check) → close-on-click. Two distinct permission
+close-on-click, and an optional sub-menu link. Once the framework starts the button action,
+the order is: debounce → button permission → resolve and authorise the sub-menu (if the
+button sets `open-menu`) → economy → close the current menu if requested or navigating →
+player commands → console commands → open the sub-menu if requested. Two distinct permission
 checks appear in that list: the BUTTON's own `permission` key, which gates clicking the button,
 and `MenuAccess#allowOpen` against the menu being ENTERED, which gates the navigation. **Every
 refusal precedes every irreversible effect**, which is why the sub-menu is resolved and judged
@@ -198,11 +191,19 @@ navigation it then refused (`UltiKits/UltiMenu#20`). The debounce is deliberatel
 rule and stays first: consuming it on a refused click is what keeps a refusal from being
 spammable.
 
+On UltiTools 7.1 the framework also suppresses a second left click on the same occupied
+slot within 250 ms and does not dispatch double-click events on menu icons. Right clicks
+are not subject to that extra filter, but all button actions still share `click_cooldown_ms`
+(200 ms by default, 50–5000 ms). Players can arrange their own items below the display grid;
+the icons are copies, not items players can take. The framework queues button actions until
+the next UI tick. Closing the menu before an action starts discards it entirely: no Vault
+withdrawal and no player or console commands, even if the button has a price and commands.
+
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultimenu.menu.button-click | Handle a click on a placed button: a per-GUI-instance click debounce (`click_cooldown_ms`, shared across every button in that open inventory, not per-button), a button-level permission check, then — for a button that sets `open-menu` — resolution of the target menu and the access check on it, and only then a Vault economy charge if `price` > 0, followed by the button's configured player commands (as the clicking player) and console commands (as console), each scheduled for the next server tick with `{player}` substituted first, in the order listed, so they run after the click and after the menu has closed (a command that opens another module's menu is not run inside the click event, and its menu is not closed by the button's own close, which stays in the click and so happens first). The sub-menu step sits where it does deliberately: a charge and a command dispatch cannot be undone, so every refusal is decided before them (see this section's preamble) | gui | click a placed button inside an open custom menu | n/a | n/a | player | brief | CustomMenuGui#handleButtonClick |
-| ultimenu.menu.render | (`Permission` is `n/a` here deliberately, unlike the three rows that open a menu: rendering happens only after one of those has already authorised the open, so it applies no node of its own.) Render a menu's configured buttons into the inventory at their declared slot positions when the GUI opens, with `{player}` always resolved and PlaceholderAPI placeholders resolved ONLY IF PlaceholderAPI is installed (`plugin.yml` declares it a `softdepend`, not a hard dependency — `CustomMenuGui#parsePlaceholders` catches the missing-class error and leaves any `%...%` token in the text completely unresolved, literal, when it is absent) and `&`-color codes translated in the display name and lore, and custom model data applied if set | gui | open any menu (`/menu <name>`, `/menu open <name>`, or a bound item) | n/a | n/a | player | brief | CustomMenuGui#onOpen |
-| ultimenu.menu.submenu-open | A button whose `open-menu` key names another loaded menu closes the current inventory and opens the named menu on the next server tick; the SAME button's own permission, price and player/console commands still apply, in the fixed order this section's preamble states — but the sub-menu is resolved and authorised BEFORE the charge and the commands, so a button that is refused entry costs nothing and runs nothing; only the trailing `close-on-click` branch is skipped in favor of the sub-menu navigation. This is a THIRD menu-access path alongside the command path (`MenuCommands#openMenuByName`) and the bound-item path (`ItemBindListener#tryOpenMenuForItem`), and all three now apply the same rule, `MenuAccess#allowOpen`: `ultikits.menu.use` plus the target menu's own `permission` key when it sets one. The key judged is the one on the SUB-menu being entered, never the parent's — being allowed to see the parent grants nothing about the sub-menu. The check runs before the button's own charge and commands, and therefore also before `closeInventory()`, so a refused navigation costs nothing, runs nothing, and leaves the parent menu open — the same outcome a sub-menu name that does not resolve produces. Until `UltiKits/UltiMenu#15` was fixed this branch checked nothing at all, neither node, and was the weakest of the three | gui | click a button configured with `open-menu` | ultikits.menu.use (+ the SUB-menu's own `permission` key when it sets one) | n/a | player | detailed | CustomMenuGui#handleButtonClick |
+| ultimenu.menu.button-click | Handle a click on a placed button: a per-GUI-instance click debounce (`click_cooldown_ms`, shared across every button in that open inventory, not per-button), a button-level permission check, then — for a button that sets `open-menu` — resolution of the target menu and the access check on it, and only then a Vault economy charge if `price` > 0, followed by the button's configured player commands (as the clicking player) and console commands (as console), with `{player}` substituted first, in the order listed. Commands run outside the inventory-click event and after the menu has closed when this button closes it. The sub-menu step sits where it does deliberately: a charge and a command dispatch cannot be undone, so every refusal is decided before them (see this section's preamble) | gui | click a placed button inside an open custom menu | n/a | n/a | player | brief | CustomMenuGui#handleButtonClick |
+| ultimenu.menu.render | Show the menu's configured buttons in their declared slots, with `{player}`, optional PlaceholderAPI expansion, `&` color codes and legacy italics in names and lore, and custom model data when set. Without PlaceholderAPI, `%...%` tokens remain literal. Permissions are checked by the opening route before the screen is built | gui | open any menu (`/menu <name>`, `/menu open <name>`, or a bound item) | n/a | n/a | player | brief | MenuScreens#open, CustomMenuGui#build |
+| ultimenu.menu.submenu-open | `open-menu` closes the parent and opens the named menu after the button's configured commands. Navigation always closes the parent, regardless of the button's `close-on-click`. Like command and bound-item opening, it checks `ultikits.menu.use` and the destination's own `permission`, never the parent's. A missing or forbidden destination leaves the parent open and triggers neither charging nor commands | gui | click a button configured with `open-menu` | ultikits.menu.use (+ the sub-menu's `permission` when set) | n/a | player | detailed | CustomMenuGui#handleButtonClick |
 
 ## Configuration
 
@@ -254,8 +255,9 @@ language it has no example for gets the English one. An existing `menus/` folder
 ## Language
 
 Every chat line, the command description, the menu service's display name, the default menu title
-and every console line this module writes goes through the framework's language catalogue, so it
-follows the framework-wide `language` setting (`plugins/UltiTools/config.yml`). Keys are ASCII
+and every console line this module writes goes through the framework's `Messages` service.
+With `language: auto`, replies and default titles follow the viewer; console and log text use
+`fallback-language` in `plugins/UltiTools/config.yml`. Keys are ASCII
 (`menu.list.header`); two JUnit guards (`UltiMenuLanguageCatalogueTest`,
 `UltiMenuCjkLiteralScopeTest`) fail the build when a key is missing from either catalogue or Chinese
 text appears outside one. Text an operator writes into `menus/*.yml` (titles, button names, lore) is
@@ -263,4 +265,4 @@ the operator's own content and is shown as written.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultimenu.i18n.language | All of this module's chat, command-description and console text in the server's language: `lang/en.json` under `language: en`, `lang/zh.json` under `language: zh` | config | framework `config.yml: language` | n/a | both | admin | none | `lang/en.json`, `lang/zh.json`, every `i18n(...)` call |
+| ultimenu.i18n.language | Module chat, command description, default title and console text are rendered from `messages/en.yml` or `messages/zh.yml` | config | framework `config.yml: language` and `fallback-language` | n/a | both | admin | none | `messages/en.yml`, `messages/zh.yml`, `Messages` |

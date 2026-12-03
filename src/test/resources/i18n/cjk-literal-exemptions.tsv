@@ -2,3 +2,4 @@
 # through the language catalogue. One line per literal, three tab-separated fields:
 #   path (relative to the module root) <TAB> the literal exactly as written between its quotes <TAB> reason
 # Every line needs a reason. A line that no longer matches a literal fails the build (UltiMenuCjkLiteralScopeTest).
+src/main/java/com/ultikits/plugins/menu/config/MenuConfig.java	Global click debounce in milliseconds / 全局点击防抖毫秒数	Recognizes the exact 6.x shipped comment; new text comes from the catalogue.

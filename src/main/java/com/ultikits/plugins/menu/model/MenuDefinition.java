@@ -1,11 +1,14 @@
 package com.ultikits.plugins.menu.model;
 
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.plugins.menu.text.LegacyConfigText;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
 import lombok.Data;
 import org.bukkit.Material;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 @Data
 public class MenuDefinition {
@@ -26,10 +29,12 @@ public class MenuDefinition {
      * title in the language in force now. Resolved each time it is shown rather than when the file is
      * read, because {@code /ul reload} can switch the language without re-reading menu files.
      *
-     * @param plugin the module, whose language catalogue gives the default title
-     * @return the title to display, before colour codes and placeholders are applied
+     * @param messages the module catalogue that supplies the default title
+     * @param substitute the placeholder expansion for a configured title
+     * @return the title to render for the recipient
      */
-    public String displayTitle(UltiToolsPlugin plugin) {
-        return title != null ? title : plugin.i18n("menu.gui.default_title");
+    public Text displayTitle(Messages messages, UnaryOperator<String> substitute) {
+        return title == null ? Text.of(messages.key("menu.gui.default_title"))
+                : Text.literal(LegacyConfigText.text(substitute.apply(title)));
     }
 }

@@ -1,0 +1,8 @@
+name: UltiMenuPaperProbe
+version: '1.0.0'
+main: com.ultikits.plugins.menu.paper.MenuPaperProbe
+api-version: '26.3'
+depend: [UltiTools, Vault, PlaceholderAPI]
+commands:
+  menupaperprobe:
+    description: Verify installed menu dependency bridges on the disposable test server

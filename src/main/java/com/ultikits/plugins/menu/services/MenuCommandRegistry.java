@@ -2,10 +2,14 @@ package com.ultikits.plugins.menu.services;
 
 import com.ultikits.plugins.menu.MenuAccess;
 import com.ultikits.plugins.menu.commands.MenuCommands;
+import com.ultikits.plugins.menu.gui.MenuScreens;
 import com.ultikits.plugins.menu.model.MenuDefinition;
+import com.ultikits.plugins.menu.text.LegacyConfigText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import net.kyori.adventure.audience.Audience;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandMap;
 import org.bukkit.command.CommandSender;
@@ -21,13 +25,15 @@ import java.util.TreeMap;
 /** Owns per-file Bukkit command instances. All calls follow the synchronous module lifecycle. */
 final class MenuCommandRegistry {
     private final UltiToolsPlugin plugin;
+    private final Messages messages;
     private final MenuCommands opener;
     private final List<MenuCommand> registered = new ArrayList<>();
     private CommandMap commandMap;
 
-    MenuCommandRegistry(UltiToolsPlugin plugin, MenuService service) {
+    MenuCommandRegistry(UltiToolsPlugin plugin, Messages messages, MenuService service, MenuScreens screens) {
         this.plugin = plugin;
-        this.opener = new MenuCommands(plugin, service);
+        this.messages = messages;
+        this.opener = new MenuCommands(messages, service, screens);
     }
 
     void replace(Map<String, MenuDefinition> definitions) {
@@ -75,7 +81,12 @@ final class MenuCommandRegistry {
     }
 
     private void warn(String label, String file, String owner) {
-        plugin.getLogger().warn(String.format(plugin.i18n("menu.log.command_collision"), label, file, owner));
+        plugin.getLogger().warn(serverText("menu.log.command_collision", Arg.string("label", label),
+                Arg.string("file", file), Arg.string("owner", owner)));
+    }
+
+    private String serverText(String key, Arg... args) {
+        return LegacyConfigText.plain(messages.render(messages.key(key), Audience.empty(), args));
     }
 
     void close() {
@@ -86,8 +97,10 @@ final class MenuCommandRegistry {
         if (registered.isEmpty()) return false;
         for (MenuCommand command : registered) {
             command.active = false;
-            // unregister alone does not remove the bare/fallback/alias entries from Bukkit's map.
-            commandMap.getKnownCommands().values().removeIf(known -> known == command);
+            var commands = commandMap.getKnownCommands();
+            List<String> labels = commands.entrySet().stream().filter(entry -> entry.getValue() == command)
+                    .map(Map.Entry::getKey).toList();
+            labels.forEach(commands::remove);
             command.unregister(commandMap);
         }
         registered.clear();
@@ -103,7 +116,7 @@ final class MenuCommandRegistry {
         private boolean active = true;
 
         MenuCommand(String label, String menuName) {
-            super(label, plugin.i18n("menu.command.description"), "/" + label, Collections.emptyList());
+            super(label, serverText("menu.command.description"), "/" + label, Collections.emptyList());
             this.menuName = menuName;
             setPermission(MenuAccess.BASE_PERMISSION);
         }
@@ -112,9 +125,9 @@ final class MenuCommandRegistry {
         public boolean execute(CommandSender sender, String label, String[] arguments) {
             if (!active) return true;
             if (!(sender instanceof Player)) {
-                sender.sendMessage(ChatColor.RED + plugin.i18n("menu.error.player_only"));
+                messages.send(sender, messages.key("menu.error.player_only"));
             } else if (arguments.length != 0) {
-                sender.sendMessage(ChatColor.RED + String.format(plugin.i18n("menu.command.usage"), label));
+                messages.send(sender, messages.key("menu.command.usage"), Arg.string("label", label));
             } else {
                 opener.onOpen((Player) sender, menuName);
             }

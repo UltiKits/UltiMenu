@@ -1,12 +1,14 @@
 package com.ultikits.plugins.menu.listener;
 
 import com.ultikits.plugins.menu.MenuAccess;
-import com.ultikits.plugins.menu.gui.CustomMenuGui;
+import com.ultikits.plugins.menu.gui.MenuScreens;
 import com.ultikits.plugins.menu.model.MenuDefinition;
 import com.ultikits.plugins.menu.services.MenuService;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.plugins.menu.text.LegacyConfigText;
 import com.ultikits.ultitools.annotations.EventListener;
-import org.bukkit.ChatColor;
+import com.ultikits.ultitools.text.Messages;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -25,11 +27,6 @@ import java.util.List;
  * When a player right-clicks with an item matching a menu's bind configuration,
  * the corresponding menu GUI is opened.
  * </p>
- * <p>
- * 监听菜单物品绑定事件。
- * <p>
- * 当玩家右键点击绑定到自定义菜单的物品时，打开对应的菜单GUI。
- * </p>
  *
  * @author wisdomme
  * @since 1.0.0
@@ -37,35 +34,24 @@ import java.util.List;
 @EventListener
 public class ItemBindListener implements Listener {
 
-    private final UltiToolsPlugin plugin;
+    private final Messages messages;
     private final MenuService menuService;
+    private final MenuScreens screens;
 
-    /**
-     * Constructor with dependency injection.
-     * <p>
-     * 构造器依赖注入。
-     * </p>
-     *
-     * @param plugin      the plugin instance / 插件实例
-     * @param menuService the menu service / 菜单服务
-     */
-    public ItemBindListener(UltiToolsPlugin plugin, MenuService menuService) {
-        this.plugin = plugin;
+    public ItemBindListener(Messages messages, MenuService menuService, MenuScreens screens) {
+        this.messages = messages;
         this.menuService = menuService;
+        this.screens = screens;
     }
 
     /**
      * Handles player interact events for menu item bindings.
-     * <p>
-     * 处理玩家交互事件以检测菜单物品绑定。
-     * </p>
      *
-     * @param event the player interact event / 玩家交互事件
+     * @param event the player interact event
      */
     @EventHandler
     public void onPlayerInteract(PlayerInteractEvent event) {
         // Only handle right-click actions
-        // 只处理右键点击
         Action action = event.getAction();
         if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
             return;
@@ -74,12 +60,10 @@ public class ItemBindListener implements Listener {
         Player player = event.getPlayer();
 
         // Check main hand item first, then off-hand item
-        // 先检查主手物品，再检查副手物品
         ItemStack mainHandItem = player.getInventory().getItemInMainHand();
         ItemStack offHandItem = player.getInventory().getItemInOffHand();
 
         // Try main hand first
-        // 先尝试主手
         if (mainHandItem != null && mainHandItem.getType() != Material.AIR) {
             if (tryOpenMenuForItem(player, mainHandItem, event)) {
                 return;
@@ -87,7 +71,6 @@ public class ItemBindListener implements Listener {
         }
 
         // Try off-hand if main hand didn't match
-        // 如果主手没有匹配，尝试副手
         if (offHandItem != null && offHandItem.getType() != Material.AIR) {
             tryOpenMenuForItem(player, offHandItem, event);
         }
@@ -95,36 +78,30 @@ public class ItemBindListener implements Listener {
 
     /**
      * Attempts to find and open a menu matching the given item.
-     * <p>
-     * 尝试查找并打开与给定物品匹配的菜单。
-     * </p>
      *
-     * @param player the player / 玩家
-     * @param item   the item to check / 要检查的物品
-     * @param event  the interaction event / 交互事件
-     * @return true if a matching menu was found and opened / 如果找到并打开了匹配的菜单则返回true
+     * @param player the player
+     * @param item   the item to check
+     * @param event  the interaction event
+     * @return true if a matching binding handled the interaction
      */
     private boolean tryOpenMenuForItem(Player player, ItemStack item, PlayerInteractEvent event) {
         Material itemType = item.getType();
         ItemMeta meta = item.getItemMeta();
 
         // Search all menus for a match
-        // 搜索所有菜单以查找匹配项
         for (MenuDefinition menu : menuService.getAllMenus()) {
             // Check if bind item matches
-            // 检查绑定物品是否匹配
             if (menu.getBindItem() == null || menu.getBindItem() != itemType) {
                 continue;
             }
 
             // Check bind name if specified
-            // 如果指定了绑定名称，进行检查
             if (menu.getBindName() != null && !menu.getBindName().isEmpty()) {
                 if (meta == null || !meta.hasDisplayName()) {
                     continue;
                 }
 
-                String itemDisplayName = normalizeText(meta.getDisplayName());
+                String itemDisplayName = normalizeText(LegacyConfigText.plain(meta.customName()));
                 String expectedName = normalizeText(menu.getBindName());
 
                 if (!itemDisplayName.equals(expectedName)) {
@@ -133,18 +110,17 @@ public class ItemBindListener implements Listener {
             }
 
             // Check bind lore if specified
-            // 如果指定了绑定Lore，进行检查
             if (menu.getBindLore() != null && !menu.getBindLore().isEmpty()) {
                 if (meta == null || !meta.hasLore()) {
                     continue;
                 }
 
-                List<String> lore = meta.getLore();
+                List<Component> lore = meta.lore();
                 String expectedLore = normalizeText(menu.getBindLore());
                 boolean loreMatches = false;
 
-                for (String loreLine : lore) {
-                    if (normalizeText(loreLine).contains(expectedLore)) {
+                for (Component loreLine : lore) {
+                    if (normalizeText(LegacyConfigText.plain(loreLine)).contains(expectedLore)) {
                         loreMatches = true;
                         break;
                     }
@@ -156,21 +132,17 @@ public class ItemBindListener implements Listener {
             }
 
             // Found a matching menu
-            // 找到匹配的菜单
             event.setCancelled(true);
 
             // Check access through the module's one menu-access rule: the base node plus the
             // menu's own permission key, exactly as the command path requires them. This path
             // used to consult the menu's key alone, so a menu that set no key at all opened for
             // a player holding nothing (UltiKits/UltiMenu#14).
-            // 通过本模块唯一的菜单访问规则检查权限：基础权限节点加菜单自身的权限键。
-            if (!MenuAccess.allowOpen(plugin, player, menu)) {
+            if (!MenuAccess.allowOpen(messages, player, menu)) {
                 return true;
             }
 
-            // Open the menu GUI
-            // 打开菜单GUI
-            new CustomMenuGui(player, plugin, menu, menuService).open();
+            screens.open(player, menu, menuService);
             return true;
         }
 
@@ -179,20 +151,15 @@ public class ItemBindListener implements Listener {
 
     /**
      * Normalizes text by translating color codes and stripping colors for comparison.
-     * <p>
-     * 通过转换颜色代码并去除颜色来规范化文本以进行比较。
-     * </p>
      *
-     * @param text the text to normalize / 要规范化的文本
-     * @return the normalized text / 规范化后的文本
+     * @param text the text to normalize
+     * @return the normalized text
      */
     private String normalizeText(String text) {
         if (text == null) {
             return "";
         }
-        // Translate alternate color codes first, then strip all colors
-        // 先转换备用颜色代码，然后去除所有颜色
-        String translated = ChatColor.translateAlternateColorCodes('&', text);
-        return ChatColor.stripColor(translated);
+        return LegacyConfigText.plain(LegacyComponentSerializer.legacySection().deserialize(
+                LegacyConfigText.plain(LegacyConfigText.text(text))));
     }
 }

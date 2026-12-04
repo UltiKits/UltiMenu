@@ -1,10 +1,6 @@
 package com.ultikits.plugins.menu.services;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockingDetails;
-import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -14,50 +10,60 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.logging.Level;
 
+import com.ultikits.plugins.menu.MenuTestLog;
+import com.ultikits.plugins.menu.PluginMain;
 import com.ultikits.plugins.menu.model.ButtonDefinition;
 import com.ultikits.plugins.menu.model.MenuDefinition;
-import com.ultikits.plugins.menu.i18n.CatalogueText;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import org.bukkit.Material;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.invocation.Invocation;
 
+@UltiToolsTest(PluginMain.class)
 @DisplayName("MenuServiceImpl Tests")
 class MenuServiceImplTest {
 
-    @TempDir
-    Path tempDir;
-
-    private UltiToolsPlugin mockPlugin;
-    private PluginLogger mockLogger;
+    @Autowired
+    private PluginMain plugin;
+    @Autowired
+    private MenuService service;
+    private MenuTestLog log;
     private File menusFolder;
 
     @BeforeEach
-    void setUp() {
-        mockPlugin = mock(UltiToolsPlugin.class);
-        mockLogger = mock(PluginLogger.class);
-        when(mockPlugin.getLogger()).thenReturn(mockLogger);
-        when(mockPlugin.getResourceFolderPath()).thenReturn(tempDir.toFile().getAbsolutePath());
-        when(mockPlugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
+    void setUp() throws IOException {
+        MenuTestLog.language("en", "en");
+        menusFolder = new File(plugin.getResourceFolderPath(), "menus");
+        Files.createDirectories(menusFolder.toPath());
+        try (var files = Files.list(menusFolder.toPath())) {
+            for (var file : files.toList()) {
+                Files.delete(file);
+            }
+        }
+        log = new MenuTestLog();
+    }
 
-        menusFolder = new File(tempDir.toFile(), "menus");
-        menusFolder.mkdirs();
+    @AfterEach
+    void closeLog() {
+        log.close();
     }
 
     private MenuServiceImpl createService() {
-        return new MenuServiceImpl(mockPlugin);
+        service.reload();
+        return (MenuServiceImpl) service;
     }
 
     private void writeMenuYaml(String fileName, String content) throws IOException {
@@ -380,6 +386,34 @@ class MenuServiceImplTest {
             assertThat(menu.getBindItem()).isNull();
         }
 
+        @ParameterizedTest
+        @CsvSource({
+                "NOT_A_REAL_MATERIAL,has invalid material,Unknown bound material",
+                "WALL_TORCH,uses a material that is not an item,Bound material in test.yml is not an item",
+                "AIR,uses a material that is not an item,Bound material in test.yml is not an item"
+        })
+        void badMaterialsWarnByReasonWithoutDiscardingValidItems(String material, String buttonReason,
+                                                                 String bindReason) throws IOException {
+            writeMenuYaml("test.yml", """
+                    size: 9
+                    bind-item: %s
+                    buttons:
+                      rejected:
+                        item: %s
+                        position: 0
+                      valid:
+                        item: minecraft:stone
+                        position: 1
+                    """.formatted(material, material));
+            var menu = createService().getMenu("test");
+            assertThat(menu.getBindItem()).isNull();
+            assertThat(menu.getButtons()).containsOnlyKeys("valid");
+            assertThat(menu.getButtons().get("valid").getItem()).isEqualTo(Material.STONE);
+            assertThat(log.messages(Level.WARNING)).hasSize(2)
+                    .anySatisfy(line -> assertThat(line).contains("test.yml", "rejected", material, buttonReason))
+                    .anySatisfy(line -> assertThat(line).contains("test.yml", material, bindReason));
+        }
+
         @Test
         @DisplayName("Should handle missing bind fields")
         void shouldHandleMissingBindFields() throws IOException {
@@ -540,25 +574,8 @@ class MenuServiceImplTest {
 
     // ==================== Removed per-menu command key (UltiKits/UltiMenu#12) ====================
 
-    /**
-     * Every warning string this service handed to its logger, from any {@code warn} overload.
-     * Collected from the mock's recorded invocations rather than through one overload's matcher,
-     * so a warning routed through a different overload is still seen (and, being a template
-     * rather than the formatted line, fails the content assertions instead of vanishing).
-     */
     private List<String> warnings() {
-        List<String> out = new ArrayList<>();
-        for (Invocation invocation : mockingDetails(mockLogger).getInvocations()) {
-            if (!"warn".equals(invocation.getMethod().getName())) {
-                continue;
-            }
-            for (Object argument : invocation.getArguments()) {
-                if (argument instanceof String) {
-                    out.add((String) argument);
-                }
-            }
-        }
-        return out;
+        return log.messages(Level.WARNING);
     }
 
     /** The warnings that report a leftover top-level {@code command} key. */
@@ -754,7 +771,7 @@ class MenuServiceImplTest {
 
         private String firstStartExample(String language) throws IOException {
             deleteMenusFolder();
-            when(mockPlugin.getLanguageCode()).thenReturn(language);
+            MenuTestLog.language(language, language);
             createService();
             File example = new File(menusFolder, "example.yml");
             assertThat(example).as("example copied at first start").exists();
@@ -813,7 +830,7 @@ class MenuServiceImplTest {
         @Test
         @DisplayName("an existing menus folder is left alone")
         void existingFolderIsLeftAlone() throws IOException {
-            when(mockPlugin.getLanguageCode()).thenReturn("zh");
+            MenuTestLog.language("zh", "zh");
             writeMenuYaml("own.yml", "title: Mine\nsize: 9\nbuttons: {}\n");
 
             createService();

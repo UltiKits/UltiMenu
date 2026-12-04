@@ -1,0 +1,556 @@
+package com.ultikits.plugins.menu.gui;
+
+import com.ultikits.plugins.menu.MenuAccess;
+import com.ultikits.plugins.menu.MenuTestLog;
+import com.ultikits.plugins.menu.PluginMain;
+import com.ultikits.plugins.menu.config.MenuConfig;
+import com.ultikits.plugins.menu.model.ButtonDefinition;
+import com.ultikits.plugins.menu.model.MenuDefinition;
+import com.ultikits.plugins.menu.services.MenuService;
+import com.ultikits.plugins.menu.text.LegacyConfigText;
+import com.ultikits.ultitools.abstracts.gui.declarative.core.BuildContext;
+import com.ultikits.ultitools.abstracts.gui.declarative.widgets.Container;
+import com.ultikits.ultitools.abstracts.gui.declarative.widgets.ItemDisplay;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.item.ItemRenderer;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.beans.BeanOverrides;
+import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
+import com.ultikits.ultitools.testkit.text.MessageAssertions;
+import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.UiService;
+import com.ultikits.ultitools.ui.chest.ChestListener;
+import com.ultikits.ultitools.ui.runtime.UiRuntime;
+import com.ultikits.ultitools.utils.EconomyUtils;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import me.clip.placeholderapi.PlaceholderAPI;
+import me.clip.placeholderapi.expansion.PlaceholderExpansion;
+import me.clip.placeholderapi.replacer.CharsReplacer;
+import me.clip.placeholderapi.replacer.Replacer;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.milkbowl.vault.economy.Economy;
+import net.milkbowl.vault.economy.EconomyResponse;
+import org.bukkit.Material;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.ServicePriority;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
+
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mockStatic;
+
+@UltiToolsTest(value = PluginMain.class, config = @ConfigOverride(module = PluginMain.class,
+        entity = MenuConfig.class, key = "click_cooldown_ms", value = "300"))
+class MenuGridTest {
+    private static final AtomicInteger COMMAND_IDS = new AtomicInteger();
+    @Autowired
+    private MenuScreens screens;
+    @Autowired
+    private MenuService service;
+    @Autowired
+    private UiService ui;
+    @Autowired
+    private Scheduler scheduler;
+    @Autowired
+    private Messages messages;
+    @Autowired
+    private ItemRenderer items;
+    @Autowired
+    private PluginMain plugin;
+    private String counterLabel;
+    private Economy economy;
+
+    @ConfigureTestBeans
+    static void replaceMenuService(BeanOverrides beans) {
+        beans.replace(PluginMain.class, MenuService.class, new MenuFixtures());
+    }
+
+    @BeforeEach
+    void language() {
+        MenuTestLog.language("auto", "en");
+        ((MenuFixtures) service).menus = Map.of();
+    }
+
+    @AfterEach
+    void unregisterFixtures(ServerMock server) {
+        if (economy != null) {
+            server.getServicesManager().unregister(Economy.class, economy);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"LEFT,200,4,1", "RIGHT,200,4,2", "RIGHT,300,5,1", "DOUBLE_CLICK,200,4,0"})
+    void clickFilteringAndSharedCooldownUseDifferentWindows(ClickType clickType, int cooldown,
+                                                             int secondSlot, int expected, ServerMock server)
+            throws ReflectiveOperationException {
+        AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1));
+        var runtimeField = ui.getClass().getDeclaredField("runtime");
+        runtimeField.setAccessible(true);
+        var listener = new ChestListener((UiRuntime) runtimeField.get(ui), clock::get);
+
+        AtomicInteger executions = registerCounter(server);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        menu.getButtons().put("first", button(4, false));
+        menu.getButtons().put("second", button(5, false));
+        int configured = plugin.getConfig(MenuConfig.class).getClickCooldownMs();
+        assertThat(configured).isEqualTo(300);
+        new CustomMenuGui(ui, scheduler, messages, player, menu, service,
+                cooldown == 300 ? configured : cooldown, clock::get).open();
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+        assertThat(click(listener::onClick, player, 4, clickType).isCancelled()).isTrue();
+        time.advanceTicks(3);
+        assertThat(executions).hasValue(clickType == ClickType.DOUBLE_CLICK ? 0 : 1);
+        clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(225));
+        assertThat(click(listener::onClick, player, secondSlot, clickType).isCancelled()).isTrue();
+        time.advanceTicks(3);
+        assertThat(executions).hasValue(expected);
+
+        if (cooldown == 300) {
+            clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(75));
+            click(listener::onClick, player, secondSlot, clickType);
+            time.advanceTicks(3);
+            assertThat(executions).hasValue(2);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void closingBeforeTheUiTickChangesWhetherTheClickRuns(boolean closeImmediately, ServerMock server) {
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        AtomicInteger withdrawals = registerEconomy(server, balance);
+        PlayerMock player = server.addPlayer();
+        assertThat(EconomyUtils.getBalance(player)).isEqualTo(100);
+        MenuDefinition menu = menu();
+        ButtonDefinition button = button(4, true);
+        button.setPrice(15);
+        menu.getButtons().put("button", button);
+
+        GridSession session = screens.open(player, menu, service);
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+        var view = player.getOpenInventory();
+        assertThat(view.getTopInventory().getItem(4).getType()).isEqualTo(Material.DIAMOND);
+        assertThat(click(server, player, 4, ClickType.LEFT).isCancelled()).isTrue();
+        assertThat(session.isOpen()).isTrue();
+        if (closeImmediately) {
+            player.closeInventory();
+        }
+        time.advanceTicks(1);
+        assertThat(executions).hasValue(closeImmediately ? 0 : 1);
+        assertThat(withdrawals).hasValue(closeImmediately ? 0 : 1);
+        assertThat(EconomyUtils.getBalance(player)).isEqualTo(closeImmediately ? 100 : 85);
+        assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(view.getTopInventory());
+    }
+
+    @Test
+    void buttonPermissionIsCheckedBeforeWithdrawal(ServerMock server) {
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        AtomicInteger withdrawals = registerEconomy(server, balance);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        ButtonDefinition button = button(4, true);
+        button.setPrice(15);
+        button.setPermission("menutest.private");
+        menu.getButtons().put("button", button);
+        var session = screens.open(player, menu, service);
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+        assertThat(player.hasPermission("menutest.private")).isFalse();
+        assertThat(click(server, player, 4, ClickType.LEFT).isCancelled()).isTrue();
+        time.advanceTicks(3);
+        new MessageAssertions(messages).assertMessage(player, messages.key("menu.error.no_permission_button"));
+        assertThat(withdrawals).hasValue(0);
+        assertThat(EconomyUtils.getBalance(player)).isEqualTo(100);
+        assertThat(executions).hasValue(0);
+        assertThat(session.isOpen()).isTrue();
+        assertThat(click(server, player, 10, ClickType.LEFT).isCancelled()).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,100,false,menu.economy.unavailable", "true,14,false,menu.economy.insufficient",
+            "true,100,true,menu.economy.withdraw_failed"})
+    void economyRefusalsDoNotSpendOrClose(boolean provider, int initialBalance, boolean rejectWithdrawal,
+                                         String refusal, ServerMock server) {
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(initialBalance);
+        AtomicInteger withdrawals = provider ? registerEconomy(server, balance, rejectWithdrawal) : new AtomicInteger();
+        var player = server.addPlayer();
+        var menu = menu();
+        var paid = button(4, true);
+        paid.setPrice(15);
+        menu.getButtons().put("paid", paid);
+        var session = screens.open(player, menu, service);
+        var time = new TestTime(server);
+        time.advanceTicks(1);
+        click(server, player, 4, ClickType.LEFT);
+        time.advanceTicks(3);
+        var assertions = new MessageAssertions(messages);
+        if (refusal.endsWith("insufficient")) {
+            assertions.assertMessage(player, messages.key(refusal), Arg.string("price", "15.0"));
+        } else {
+            assertions.assertMessage(player, messages.key(refusal));
+        }
+        assertThat(withdrawals).hasValue(rejectWithdrawal ? 1 : 0);
+        assertThat(balance).hasValue(initialBalance);
+        assertThat(executions).hasValue(0);
+        assertThat(session.isOpen()).isTrue();
+    }
+
+    @Test
+    void unavailableEconomyNeverQueriesBalance(ServerMock server) {
+        assertThat(EconomyUtils.isAvailable()).isFalse();
+        var player = server.addPlayer();
+        var menu = menu();
+        var paid = button(4, true);
+        paid.setPrice(15);
+        menu.getButtons().put("paid", paid);
+        screens.open(player, menu, service);
+        var time = new TestTime(server);
+        time.advanceTicks(1);
+
+        try (var economyCalls = mockStatic(EconomyUtils.class)) {
+            economyCalls.when(EconomyUtils::isAvailable).thenReturn(false);
+            assertThat(click(server, player, 4, ClickType.LEFT).isCancelled()).isTrue();
+            time.advanceTicks(3);
+            economyCalls.verify(EconomyUtils::isAvailable);
+            economyCalls.verifyNoMoreInteractions();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,true,true,menu.error.not_found", "true,false,true,menu.error.no_permission_base",
+            "true,true,false,menu.error.no_permission_open", "true,true,true,open"})
+    void paidNavigationResolvesAndAuthorizesTheTargetBeforeEffects(boolean targetExists, boolean base,
+                                                                    boolean specific, String result,
+                                                                    ServerMock server) {
+        if (targetExists) {
+            var child = menu();
+            child.setFileName("child");
+            child.setTitle("Child");
+            child.setPermission("fixture.child");
+            ((MenuFixtures) service).menus = Map.of("child", child);
+        }
+        var player = server.addPlayer();
+        var permissions = player.addAttachment(server.getPluginManager().getPlugin("UltiTools"));
+        permissions.setPermission(MenuAccess.BASE_PERMISSION, base);
+        permissions.setPermission("fixture.child", specific);
+        permissions.setPermission("fixture.parent", false);
+        var menu = menu();
+        menu.setPermission("fixture.parent");
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        AtomicInteger withdrawals = registerEconomy(server, balance);
+        var paid = button(4, false);
+        paid.setPermission("");
+        paid.setPrice(15);
+        paid.setOpenMenu("child");
+        menu.getButtons().put("target", paid);
+        var session = screens.open(player, menu, service);
+        var time = new TestTime(server);
+        time.advanceTicks(1);
+        click(server, player, 4, ClickType.LEFT);
+        time.advanceTicks(3);
+        boolean opened = result.equals("open");
+        assertThat(withdrawals).hasValue(opened ? 1 : 0);
+        assertThat(balance).hasValue(opened ? 85 : 100);
+        assertThat(executions).hasValue(opened ? 1 : 0);
+        assertThat(session.isOpen()).isEqualTo(!opened);
+        var assertions = new MessageAssertions(messages);
+        switch (result) {
+            case "open" -> {
+                assertions.assertMessage(player, messages.key("menu.economy.charged"), Arg.string("price", "15.0"));
+                assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isEqualTo("Child");
+            }
+            case "menu.error.no_permission_base" -> assertions.assertMessage(player, messages.key(result),
+                    Arg.string("permission", MenuAccess.BASE_PERMISSION));
+            case "menu.error.not_found" -> assertions.assertMessage(player, messages.key(result), Arg.string("menu", "child"));
+            default -> assertions.assertMessage(player, messages.key(result));
+        }
+        assertThat(player.nextComponentMessage()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "true,false", "false,true"})
+    void aFreeButtonNeedsNoEconomyAndMayCloseOrNavigateWithoutACommand(boolean close, boolean navigate,
+                                                                       ServerMock server) {
+        if (navigate) {
+            var child = menu();
+            child.setFileName("child");
+            child.setTitle("Child");
+            ((MenuFixtures) service).menus = Map.of("child", child);
+        }
+        var player = server.addPlayer();
+        player.addAttachment(server.getPluginManager().getPlugin("UltiTools"), MenuAccess.BASE_PERMISSION, true);
+        var menu = menu();
+        var free = button(4, close);
+        free.setOpenMenu(navigate ? "child" : "");
+        free.setPlayerCommands(List.of());
+        free.setConsoleCommands(null);
+        menu.getButtons().put("free", free);
+        assertThat(EconomyUtils.isAvailable()).isFalse();
+        var session = screens.open(player, menu, service);
+        var time = new TestTime(server);
+        time.advanceTicks(1);
+        click(server, player, 4, ClickType.LEFT);
+        time.advanceTicks(3);
+        assertThat(session.isOpen()).isEqualTo(!close && !navigate);
+        if (navigate) {
+            assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isEqualTo("Child");
+        }
+        assertThat(player.nextComponentMessage()).isNull();
+    }
+
+    @Test
+    void commandsRunInOrderAfterClosingAndCanOpenAnotherMenu(ServerMock server) {
+        var player = server.addPlayer();
+        var menu = menu();
+        var other = menu();
+        other.setTitle("Other plugin screen");
+        var audiences = new ArrayList<String>();
+        var commandLabel = "menuclicksequence";
+        var command = new Command(commandLabel) {
+            @Override
+            public boolean execute(CommandSender sender, String label, String[] arguments) {
+                assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).doesNotContain("Welcome");
+                assertThat(arguments).containsExactly(player.getName(), player.getName());
+                audiences.add(sender instanceof PlayerMock ? "player" : "console");
+                if (sender instanceof PlayerMock) {
+                    screens.open(player, other, service);
+                }
+                return true;
+            }
+        };
+        assertThat(server.getCommandMap().register("menutest", command)).isTrue();
+        var button = button(4, true);
+        button.setPermission("fixture.button");
+        player.addAttachment(server.getPluginManager().getPlugin("UltiTools"), "fixture.button", true);
+        var commands = List.of(commandLabel + " {player} {player}");
+        button.setPlayerCommands(commands);
+        button.setConsoleCommands(commands);
+        menu.getButtons().put("click", button);
+        var session = screens.open(player, menu, service);
+        var time = new TestTime(server);
+        time.advanceTicks(1);
+        click(server, player, 4, ClickType.LEFT);
+        assertThat(audiences).isEmpty();
+        assertThat(session.isOpen()).isTrue();
+        time.advanceTicks(3);
+        assertThat(audiences).containsExactly("player", "console");
+        assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isEqualTo("Other plugin screen");
+    }
+
+    @Test
+    void titleExpandsThePlayerAndNullButtonsDoNotOccupySlots(ServerMock server) {
+        var player = server.addPlayer("Steve");
+        var menu = menu();
+        menu.setTitle("&AWelcome {player}");
+        var icon = button(4, false);
+        icon.setName("&aTrade {player}");
+        icon.setLore(List.of("&7Plain", "&oItalic", "No color", "Before &Bafter", "&x&1&2&3&4&5&6hex"));
+        icon.setCustomModelData(17);
+        menu.getButtons().put("rendered", icon);
+        menu.getButtons().put("skipped", null);
+        screens.open(player, menu, service);
+        new TestTime(server).advanceTicks(1);
+        var view = player.getOpenInventory();
+        assertThat(LegacyConfigText.plain(view.title())).isEqualTo("Welcome Steve");
+        assertThat(view.getTopInventory().getItem(4).getType()).isEqualTo(Material.DIAMOND);
+        assertThat(view.getTopInventory().getContents()).filteredOn(java.util.Objects::nonNull).hasSize(1);
+    }
+
+    @Test
+    void renderedIconsExpandPlaceholdersAndPreserveLegacyItalicStyles(ServerMock server) {
+        var player = server.addPlayer("Steve");
+        var menu = menu();
+        var colored = button(4, false);
+        colored.setName("&aTrade %ultimenutest_viewer%");
+        colored.setLore(List.of("&7For %ultimenutest_viewer%", "&oItalic", "No color"));
+        menu.getButtons().put("colored", colored);
+        var plain = button(5, false);
+        plain.setName("Trade");
+        menu.getButtons().put("plain", plain);
+
+        var expansion = new PlaceholderExpansion() {
+            @Override
+            public String getIdentifier() { return "ultimenutest"; }
+
+            @Override
+            public String getAuthor() { return "UltiMenu tests"; }
+
+            @Override
+            public String getVersion() { return "1.0.0"; }
+
+            @Override
+            public String onRequest(OfflinePlayer viewer, String parameter) {
+                return "viewer".equals(parameter) ? "PAPI:" + viewer.getName() : null;
+            }
+        };
+        var replacer = new CharsReplacer(Replacer.Closure.PERCENT);
+        try (var placeholders = mockStatic(PlaceholderAPI.class)) {
+            placeholders.when(() -> PlaceholderAPI.setPlaceholders(any(Player.class), anyString()))
+                    .thenAnswer(invocation -> replacer.apply(invocation.getArgument(1), invocation.getArgument(0),
+                            identifier -> expansion.getIdentifier().equals(identifier) ? expansion : null));
+            var gui = new CustomMenuGui(ui, scheduler, messages, player, menu, service, 200);
+            var tree = (Container) gui.build(BuildContext.root(player, "rendered_icons", 1));
+            var rendered = tree.getChildren().stream().map(ItemDisplay.class::cast)
+                    .collect(java.util.stream.Collectors.toMap(ItemDisplay::getSlot,
+                            display -> items.render(display.getIcon(), Locale.US)));
+            var name = rendered.get(4).getData(DataComponentTypes.CUSTOM_NAME);
+            assertThat(LegacyConfigText.plain(name)).isEqualTo("Trade PAPI:Steve");
+            assertThat(name.decoration(TextDecoration.ITALIC)).isEqualTo(TextDecoration.State.FALSE);
+
+            List<Component> lore = rendered.get(4).getData(DataComponentTypes.LORE).lines();
+            assertThat(lore).extracting(LegacyConfigText::plain).containsExactly("For PAPI:Steve", "Italic", "No color");
+            assertThat(lore).extracting(line -> line.decoration(TextDecoration.ITALIC))
+                    .containsExactly(TextDecoration.State.FALSE, TextDecoration.State.TRUE, TextDecoration.State.TRUE);
+            assertThat(rendered.get(5).getData(DataComponentTypes.CUSTOM_NAME).decoration(TextDecoration.ITALIC))
+                    .isEqualTo(TextDecoration.State.NOT_SET);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void untitledMenusWithNoButtonsRenderInTheViewersLanguage(boolean nullButtons, ServerMock server) {
+        var player = server.addPlayer();
+        player.setLocale(nullButtons ? Locale.SIMPLIFIED_CHINESE : Locale.US);
+        var menu = menu();
+        menu.setTitle(null);
+        if (nullButtons) {
+            menu.setButtons(null);
+        }
+        screens.open(player, menu, service);
+        new TestTime(server).advanceTicks(1);
+        assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isEqualTo(nullButtons ? "菜单" : "Menu");
+        assertThat(player.getOpenInventory().getTopInventory().isEmpty()).isTrue();
+    }
+
+    private static InventoryClickEvent click(ServerMock server, PlayerMock player, int slot, ClickType type) {
+        return click(server.getPluginManager()::callEvent, player, slot, type);
+    }
+
+    private static InventoryClickEvent click(java.util.function.Consumer<InventoryClickEvent> dispatch,
+                                             PlayerMock player, int slot, ClickType type) {
+        InventoryAction action = switch (type) {
+            case RIGHT -> InventoryAction.PICKUP_HALF;
+            case DOUBLE_CLICK -> InventoryAction.COLLECT_TO_CURSOR;
+            default -> InventoryAction.PICKUP_ALL;
+        };
+        var event = new InventoryClickEvent(player.getOpenInventory(), InventoryType.SlotType.CONTAINER,
+                slot, type, action);
+        dispatch.accept(event);
+        return event;
+    }
+
+    private AtomicInteger registerEconomy(ServerMock server, AtomicInteger balance) {
+        return registerEconomy(server, balance, false);
+    }
+
+    private AtomicInteger registerEconomy(ServerMock server, AtomicInteger balance, boolean rejectWithdrawal) {
+        AtomicInteger withdrawals = new AtomicInteger();
+        Plugin vault = server.getPluginManager().getPlugin("Vault");
+        if (vault == null) {
+            vault = MockBukkit.createMockPlugin("Vault");
+        }
+        economy = (Economy) Proxy.newProxyInstance(Economy.class.getClassLoader(),
+                new Class<?>[]{Economy.class}, (proxy, method, arguments) -> switch (method.getName()) {
+                    case "getBalance" -> (double) balance.get();
+                    case "has" -> balance.get() >= (double) arguments[1];
+                    case "withdrawPlayer" -> {
+                        withdrawals.incrementAndGet();
+                        double amount = (double) arguments[1];
+                        if (rejectWithdrawal) {
+                            yield new EconomyResponse(0, balance.get(), EconomyResponse.ResponseType.FAILURE, "fixture");
+                        }
+                        yield new EconomyResponse(amount, balance.addAndGet(-(int) amount),
+                                EconomyResponse.ResponseType.SUCCESS, null);
+                    }
+                    case "format" -> arguments[0].toString();
+                    case "getName" -> "Menu test economy";
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+        server.getServicesManager().register(Economy.class, economy, vault, ServicePriority.Normal);
+        return withdrawals;
+    }
+
+    private AtomicInteger registerCounter(ServerMock server) {
+        AtomicInteger executions = new AtomicInteger();
+        counterLabel = "countmenuclick" + COMMAND_IDS.incrementAndGet();
+        Command counter = new Command(counterLabel) {
+            @Override
+            public boolean execute(CommandSender sender, String label, String[] arguments) {
+                executions.incrementAndGet();
+                return true;
+            }
+        };
+        assertThat(server.getCommandMap().register("menutest", counter)).isTrue();
+        return executions;
+    }
+
+    private static MenuDefinition menu() {
+        MenuDefinition menu = new MenuDefinition();
+        menu.setFileName("click-grid");
+        menu.setSize(9);
+        menu.setTitle("&aWelcome {player}");
+        return menu;
+    }
+
+    private ButtonDefinition button(int slot, boolean closeOnClick) {
+        ButtonDefinition button = new ButtonDefinition();
+        button.setItem(Material.DIAMOND);
+        button.setPosition(slot);
+        button.setCloseOnClick(closeOnClick);
+        if (counterLabel != null) {
+            button.setPlayerCommands(List.of(counterLabel));
+        }
+        return button;
+    }
+
+    private static final class MenuFixtures implements MenuService {
+        private Map<String, MenuDefinition> menus = Map.of();
+
+        @Override public void loadMenus() { }
+        @Override public void reload() { }
+        @Override public MenuDefinition getMenu(String name) { return menus.get(name); }
+        @Override public List<MenuDefinition> getAllMenus() { return List.copyOf(menus.values()); }
+        @Override public List<String> getMenuNames() { return List.copyOf(menus.keySet()); }
+        @Override public String getName() { return "Menu fixtures"; }
+        @Override public String getAuthor() { return "UltiMenu tests"; }
+        @Override public int getVersion() { return 1; }
+    }
+}

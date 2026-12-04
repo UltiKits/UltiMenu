@@ -7,6 +7,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed in 3.0.0
+
+- Requires UltiTools-API 7.1.0 or later, Paper 26.3 and Java 25. If using PlaceholderAPI, upgrade to 2.12.3 or later.
+- Menus use framework-managed inventories. A second left click on the same button within 250 ms is suppressed; right clicks are not subject to this filter. Double-click events do not trigger buttons, and players can arrange their own inventory below the menu. Closing the menu before the queued button action starts discards the action: no charge and no commands. The shared menu cooldown is still 200 ms by default (50–5000 ms), and permission checks still precede any charge.
+- Existing menu definitions and `&` colors remain supported. Bukkit material names are used for icons and bound items; unknown names and materials that are not items are reported separately.
+- Bundled text uses per-recipient MiniMessage catalogues. To keep edits from old `lang/` files, use the [key mapping](docs/migration-6x-to-7x.md), copy them to `plugins/UltiTools/pluginConfig/UltiTools-Menu/messages/<locale>.yml`, and update formatting and named arguments. Old files are not imported.
+- Back up before upgrading and restart after replacing the JAR. UltiMenu stores no item stacks of its own; any framework item data written by 7.x cannot be read by 6.x.
+
 ### Added
 
 - A menu may explicitly set `open-command: shop` to register `/shop` and `/ultimenu:shop`.

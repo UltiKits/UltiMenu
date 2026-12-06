@@ -14,6 +14,10 @@ import com.ultikits.ultitools.abstracts.gui.declarative.widgets.ItemDisplay;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.scheduling.TaskHandle;
+import com.ultikits.ultitools.scheduling.TaskRetiredException;
+import com.ultikits.ultitools.scheduling.TaskState;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.beans.BeanOverrides;
 import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
@@ -57,14 +61,19 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
+import java.util.logging.Level;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -91,6 +100,8 @@ class MenuGridTest {
     private PluginMain plugin;
     private String counterLabel;
     private Economy economy;
+    private final AtomicInteger deposits = new AtomicInteger();
+    private boolean rejectDeposit;
 
     @ConfigureTestBeans
     static void replaceMenuService(BeanOverrides beans) {
@@ -100,6 +111,8 @@ class MenuGridTest {
     @BeforeEach
     void language() {
         MenuTestLog.language("auto", "en");
+        deposits.set(0);
+        rejectDeposit = false;
         ((MenuFixtures) service).menus = Map.of();
     }
 
@@ -127,7 +140,7 @@ class MenuGridTest {
         menu.getButtons().put("second", button(5, false));
         int configured = plugin.getConfig(MenuConfig.class).getClickCooldownMs();
         assertThat(configured).isEqualTo(300);
-        new CustomMenuGui(ui, scheduler, messages, player, menu, service,
+        new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, service,
                 cooldown == 300 ? configured : cooldown, clock::get).open();
         TestTime time = new TestTime(server);
         time.advanceTicks(1);
@@ -175,6 +188,157 @@ class MenuGridTest {
         assertThat(withdrawals).hasValue(closeImmediately ? 0 : 1);
         assertThat(EconomyUtils.getBalance(player)).isEqualTo(closeImmediately ? 100 : 85);
         assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(view.getTopInventory());
+    }
+
+    @Test
+    void aPaidButtonThatStaysOpenChargesOnceAndRunsItsCommandsOnce(ServerMock server) {
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        AtomicInteger withdrawals = registerEconomy(server, balance);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        ButtonDefinition button = button(4, false);
+        button.setPrice(15);
+        menu.getButtons().put("button", button);
+
+        try (var log = new MenuTestLog()) {
+            GridSession session = screens.open(player, menu, service);
+            TestTime time = new TestTime(server);
+            time.advanceTicks(1);
+            assertThat(click(server, player, 4, ClickType.RIGHT).isCancelled()).isTrue();
+            assertThat(executions).hasValue(0);
+            time.advanceTicks(3);
+            assertThat(executions).hasValue(1);
+            assertThat(withdrawals).hasValue(1);
+            assertThat(deposits).hasValue(0);
+            assertThat(balance).hasValue(85);
+            assertThat(session.isOpen()).isTrue();
+            assertThat(log.messages(Level.WARNING)).isEmpty();
+        }
+    }
+
+    /**
+     * Right clicks: the grid suppresses a second LEFT click on the same slot within 250 ms of wall-clock
+     * time, which could otherwise carry over from an earlier test whose first player has the same id.
+     *
+     * <p>UltiKits/UltiMenu#50: the click is handled (and charged) on the UI tick after it arrives; the commands
+     * of a button that keeps the menu open run on the player's tick after that. A player who leaves in between
+     * must get the price back, and the commands must not run.
+     * {@code disconnect} drives the real scheduler; the others pin each way the scheduled task can end
+     * without the player: never run (the entity task is retired, or cancelled because the module unloaded),
+     * or run while the player is already offline.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"disconnect", "retired", "cancelled", "offline-run"})
+    void aPlayerWhoLeavesBeforeTheQueuedCommandsGetsTheChargeRefunded(String race, ServerMock server) {
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        AtomicInteger withdrawals = registerEconomy(server, balance);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        ButtonDefinition button = button(4, false);
+        button.setPrice(15);
+        menu.getButtons().put("button", button);
+        List<Runnable> held = new ArrayList<>();
+        Scheduler clickScheduler = switch (race) {
+            case "retired" -> entityRuns(scheduler, task -> {
+                held.add(task);
+                return endedHandle(TaskState.RETIRED, new TaskRetiredException("fixture"));
+            });
+            case "cancelled" -> entityRuns(scheduler, task -> {
+                held.add(task);
+                return endedHandle(TaskState.CANCELLED, new java.util.concurrent.CancellationException("fixture"));
+            });
+            case "offline-run" -> entityRuns(scheduler, task -> {
+                held.add(task);
+                return scheduler.global().run(() -> { });
+            });
+            default -> scheduler;
+        };
+
+        try (var log = new MenuTestLog()) {
+            new CustomMenuGui(ui, clickScheduler, messages, plugin.getLogger(), player, menu, service, 200).open();
+            TestTime time = new TestTime(server);
+            time.advanceTicks(1);
+            assertThat(click(server, player, 4, ClickType.RIGHT).isCancelled()).isTrue();
+            time.advanceTicks(1);
+            assertThat(withdrawals).hasValue(1);
+            // A handle that has already ended (retired or cancelled) refunds at once, in the click tick.
+            boolean endedAtOnce = race.equals("retired") || race.equals("cancelled");
+            assertThat(balance).hasValue(endedAtOnce ? 100 : 85);
+            assertThat(executions).hasValue(0);
+            assertThat(held).hasSize(race.equals("disconnect") ? 0 : 1);
+            player.disconnect();
+            assertThat(player.isOnline()).isFalse();
+            if (race.equals("offline-run")) {
+                held.getFirst().run();
+            }
+            time.advanceTicks(3);
+
+            assertThat(executions).hasValue(0);
+            assertThat(withdrawals).hasValue(1);
+            assertThat(deposits).hasValue(1);
+            assertThat(balance).hasValue(100);
+            assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()
+                    + ": they left before the commands of a button in menu click-grid could run.");
+        }
+    }
+
+    @Test
+    void aRefusedRefundIsLoggedAndNotRetried(ServerMock server) {
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        registerEconomy(server, balance);
+        rejectDeposit = true;
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        ButtonDefinition button = button(4, false);
+        button.setPrice(15);
+        menu.getButtons().put("button", button);
+
+        try (var log = new MenuTestLog()) {
+            screens.open(player, menu, service);
+            TestTime time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(1);
+            assertThat(executions).hasValue(0);
+            player.disconnect();
+            time.advanceTicks(3);
+
+            assertThat(executions).hasValue(0);
+            assertThat(deposits).hasValue(1);
+            assertThat(balance).hasValue(85);
+            assertThat(log.messages(Level.WARNING)).containsExactly("Could not refund 15.0 to " + player.getName()
+                    + " (the economy refused the deposit): they left before the commands of a button in menu"
+                    + " click-grid could run.");
+        }
+    }
+
+    @Test
+    void aFreeButtonWhosePlayerLeavesNeitherDepositsNorLogs(ServerMock server) {
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        registerEconomy(server, balance);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        menu.getButtons().put("button", button(4, false));
+
+        try (var log = new MenuTestLog()) {
+            screens.open(player, menu, service);
+            TestTime time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(1);
+            assertThat(executions).hasValue(0);
+            player.disconnect();
+            time.advanceTicks(3);
+
+            assertThat(executions).hasValue(0);
+            assertThat(deposits).hasValue(0);
+            assertThat(balance).hasValue(100);
+            assertThat(log.messages(Level.WARNING)).isEmpty();
+        }
     }
 
     @Test
@@ -426,7 +590,7 @@ class MenuGridTest {
             placeholders.when(() -> PlaceholderAPI.setPlaceholders(any(Player.class), anyString()))
                     .thenAnswer(invocation -> replacer.apply(invocation.getArgument(1), invocation.getArgument(0),
                             identifier -> expansion.getIdentifier().equals(identifier) ? expansion : null));
-            var gui = new CustomMenuGui(ui, scheduler, messages, player, menu, service, 200);
+            var gui = new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, service, 200);
             var tree = (Container) gui.build(BuildContext.root(player, "rendered_icons", 1));
             var rendered = tree.getChildren().stream().map(ItemDisplay.class::cast)
                     .collect(java.util.stream.Collectors.toMap(ItemDisplay::getSlot,
@@ -500,12 +664,63 @@ class MenuGridTest {
                         yield new EconomyResponse(amount, balance.addAndGet(-(int) amount),
                                 EconomyResponse.ResponseType.SUCCESS, null);
                     }
+                    case "depositPlayer" -> {
+                        deposits.incrementAndGet();
+                        double amount = (double) arguments[1];
+                        if (rejectDeposit) {
+                            yield new EconomyResponse(0, balance.get(), EconomyResponse.ResponseType.FAILURE, "fixture");
+                        }
+                        yield new EconomyResponse(amount, balance.addAndGet((int) amount),
+                                EconomyResponse.ResponseType.SUCCESS, null);
+                    }
                     case "format" -> arguments[0].toString();
                     case "getName" -> "Menu test economy";
                     default -> throw new UnsupportedOperationException(method.getName());
                 });
         server.getServicesManager().register(Economy.class, economy, vault, ServicePriority.Normal);
         return withdrawals;
+    }
+
+    /** A scheduler whose entity contexts hand {@code run} to {@code run}; everything else reaches the real one. */
+    private static Scheduler entityRuns(Scheduler real, Function<Runnable, TaskHandle> run) {
+        return proxy(Scheduler.class, real, (method, arguments) -> {
+            if (method.getName().equals("entity")) {
+                TaskContext context = real.entity((org.bukkit.entity.Entity) arguments[0]);
+                return proxy(TaskContext.class, context, (contextMethod, contextArguments) ->
+                        contextMethod.getName().equals("run") && contextArguments.length == 1
+                                ? run.apply((Runnable) contextArguments[0])
+                                : contextMethod.invoke(context, contextArguments));
+            }
+            return method.invoke(real, arguments);
+        });
+    }
+
+    private static TaskHandle endedHandle(TaskState state, RuntimeException failure) {
+        CompletableFuture<Void> completion = CompletableFuture.failedFuture(failure);
+        return proxy(TaskHandle.class, null, (method, arguments) -> switch (method.getName()) {
+            case "state" -> state;
+            case "isRepeating", "cancel" -> false;
+            case "completion" -> completion;
+            default -> throw new UnsupportedOperationException(method.getName());
+        });
+    }
+
+    private interface Delegation {
+        Object call(java.lang.reflect.Method method, Object[] arguments) throws ReflectiveOperationException;
+    }
+
+    private static <T> T proxy(Class<T> type, Object real, Delegation delegation) {
+        InvocationHandler handler = (proxy, method, arguments) -> {
+            if (method.getDeclaringClass() == Object.class) {
+                return method.invoke(real == null ? delegation : real, arguments);
+            }
+            try {
+                return delegation.call(method, arguments == null ? new Object[0] : arguments);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        };
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
     }
 
     private AtomicInteger registerCounter(ServerMock server) {

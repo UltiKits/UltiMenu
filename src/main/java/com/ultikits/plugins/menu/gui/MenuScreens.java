@@ -28,6 +28,6 @@ public class MenuScreens {
     public GridSession open(Player player, MenuDefinition menu, MenuService menuService) {
         MenuConfig config = plugin.getConfig(MenuConfig.class);
         int cooldown = config == null ? 200 : config.getClickCooldownMs();
-        return new CustomMenuGui(ui, scheduler, messages, player, menu, menuService, cooldown).open();
+        return new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, menuService, cooldown).open();
     }
 }

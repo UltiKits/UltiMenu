@@ -198,6 +198,9 @@ are not subject to that extra filter, but all button actions still share `click_
 the icons are copies, not items players can take. The framework queues button actions until
 the next UI tick. Closing the menu before an action starts discards it entirely: no Vault
 withdrawal and no player or console commands, even if the button has a price and commands.
+A button that keeps the menu open runs its commands on the player's next tick; if the player
+leaves before then, the commands do not run, the price is deposited back and the server log
+gets one warning naming the player, the amount and the menu (`UltiKits/UltiMenu#50`).
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|

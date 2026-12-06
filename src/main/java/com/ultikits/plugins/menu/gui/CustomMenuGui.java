@@ -10,9 +10,12 @@ import com.ultikits.ultitools.abstracts.gui.declarative.core.BuildContext;
 import com.ultikits.ultitools.abstracts.gui.declarative.core.Widget;
 import com.ultikits.ultitools.abstracts.gui.declarative.widgets.Container;
 import com.ultikits.ultitools.abstracts.gui.declarative.widgets.ItemDisplay;
+import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 import com.ultikits.ultitools.item.ItemSpec;
 import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskRetiredException;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.GridSession;
@@ -20,36 +23,44 @@ import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.utils.EconomyUtils;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.CustomModelData;
+import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 
 public final class CustomMenuGui extends DeclarativeGui {
     private final UiService ui;
     private final Scheduler scheduler;
     private final Messages messages;
+    private final PluginLogger logger;
     private final MenuDefinition menu;
     private final MenuService menuService;
     private final int clickCooldownMs;
     private final LongSupplier nanoTime;
     private long lastClickTime;
 
-    CustomMenuGui(UiService ui, Scheduler scheduler, Messages messages, Player player, MenuDefinition menu,
-                  MenuService menuService, int clickCooldownMs) {
-        this(ui, scheduler, messages, player, menu, menuService, clickCooldownMs, System::nanoTime);
+    CustomMenuGui(UiService ui, Scheduler scheduler, Messages messages, PluginLogger logger, Player player,
+                  MenuDefinition menu, MenuService menuService, int clickCooldownMs) {
+        this(ui, scheduler, messages, logger, player, menu, menuService, clickCooldownMs, System::nanoTime);
     }
 
-    CustomMenuGui(UiService ui, Scheduler scheduler, Messages messages, Player player, MenuDefinition menu,
-                  MenuService menuService, int clickCooldownMs, LongSupplier nanoTime) {
+    CustomMenuGui(UiService ui, Scheduler scheduler, Messages messages, PluginLogger logger, Player player,
+                  MenuDefinition menu, MenuService menuService, int clickCooldownMs, LongSupplier nanoTime) {
         super(ui, scheduler, player, "custom_menu_" + menu.getFileName(),
                 menu.displayTitle(messages, value -> parsePlaceholders(player, value)), menu.getSize() / 9);
         this.ui = ui;
         this.scheduler = scheduler;
         this.messages = messages;
+        this.logger = logger;
         this.menu = menu;
         this.menuService = menuService;
         this.clickCooldownMs = clickCooldownMs;
@@ -123,16 +134,31 @@ public final class CustomMenuGui extends DeclarativeGui {
         if (!charge(player, button.getPrice())) {
             return;
         }
+        Charge charge = new Charge(player, button.getPrice());
 
         List<String> playerCommands = expandCommands(button.getPlayerCommands());
         List<String> consoleCommands = expandCommands(button.getConsoleCommands());
         MenuDefinition nextMenu = target;
         if (target != null || button.isCloseOnClick()) {
             session.close();
-            session.result().thenRun(() -> dispatch(playerCommands, consoleCommands, nextMenu));
+            session.result().thenRun(() -> dispatch(playerCommands, consoleCommands, nextMenu, charge));
         } else if (!playerCommands.isEmpty() || !consoleCommands.isEmpty()) {
-            scheduler.entity(player).run(() -> dispatch(playerCommands, consoleCommands, nextMenu));
+            // Commands run on the player's next tick, outside the click event. If that task never runs
+            // (the player left and the entity task was retired, or this module was unloaded first), the
+            // player has paid for nothing: give the price back (UltiKits/UltiMenu#50).
+            scheduler.entity(player).run(() -> dispatch(playerCommands, consoleCommands, nextMenu, charge))
+                    .completion().whenComplete((ignored, failure) -> {
+                        if (neverRan(failure)) {
+                            charge.refund();
+                        }
+                    });
         }
+    }
+
+    private static boolean neverRan(Throwable failure) {
+        Throwable cause = failure instanceof CompletionException && failure.getCause() != null
+                ? failure.getCause() : failure;
+        return cause instanceof TaskRetiredException || cause instanceof CancellationException;
     }
 
     private boolean charge(Player player, double price) {
@@ -159,12 +185,82 @@ public final class CustomMenuGui extends DeclarativeGui {
         return commands == null ? List.of() : commands.stream().map(command -> parsePlaceholders(viewer(), command)).toList();
     }
 
-    private void dispatch(List<String> playerCommands, List<String> consoleCommands, MenuDefinition nextMenu) {
+    private void dispatch(List<String> playerCommands, List<String> consoleCommands, MenuDefinition nextMenu,
+                          Charge charge) {
         Player player = viewer();
+        if (!player.isOnline()) {
+            charge.refund();
+            return;
+        }
         playerCommands.forEach(player::performCommand);
         consoleCommands.forEach(command -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command));
         if (nextMenu != null) {
-            new CustomMenuGui(ui, scheduler, messages, player, nextMenu, menuService, clickCooldownMs, nanoTime).open();
+            new CustomMenuGui(ui, scheduler, messages, logger, player, nextMenu, menuService, clickCooldownMs, nanoTime).open();
+        }
+    }
+
+    /**
+     * The price one click withdrew. {@link #refund()} gives it back at most once, so the two places that
+     * can notice the player has left (the task never ran, or it ran with the player offline) cannot both pay.
+     */
+    private final class Charge {
+        private final UUID playerId;
+        private final String playerName;
+        private final double price;
+        private final AtomicBoolean settled = new AtomicBoolean();
+
+        private Charge(Player player, double price) {
+            this.playerId = player.getUniqueId();
+            this.playerName = player.getName();
+            this.price = price;
+        }
+
+        /**
+         * Hands the deposit to the global scheduler. Paper retires an entity's tasks from inside its removal
+         * from the player list, where loading chunks is forbidden, and a deposit can fire other plugins'
+         * balance events; so the retire callback only schedules, and the deposit runs on the next global tick,
+         * by UUID, without the player entity. If this module is already unloaded its scheduler refuses the
+         * task; that cancellation comes from the unload, not an entity removal, so the deposit is made at once.
+         */
+        private void refund() {
+            if (!(price > 0) || !settled.compareAndSet(false, true)) {
+                return;
+            }
+            try {
+                scheduler.global().run(this::deposit);
+            } catch (RejectedExecutionException unloaded) {
+                deposit();
+            }
+        }
+
+        private void deposit() {
+            boolean deposited;
+            try {
+                deposited = EconomyUtils.deposit(playerId, price);
+            } catch (RuntimeException failure) {
+                warn(failure, messages.key("menu.log.refund_error"), String.valueOf(price));
+                return;
+            }
+            String amount;
+            try {
+                amount = EconomyUtils.format(price);
+            } catch (RuntimeException failure) {
+                warn(failure, deposited ? messages.key("menu.log.refund_unformatted")
+                        : messages.key("menu.log.refund_failed"), String.valueOf(price));
+                return;
+            }
+            var key = deposited ? messages.key("menu.log.refund_offline") : messages.key("menu.log.refund_failed");
+            logger.warn(text(key, amount, null));
+        }
+
+        private void warn(RuntimeException failure, MessageKey key, String amount) {
+            logger.warn(failure, text(key, amount, failure));
+        }
+
+        private String text(MessageKey key, String amount, Throwable failure) {
+            return LegacyConfigText.plain(messages.render(key, Audience.empty(), Arg.string("price", amount),
+                    Arg.string("player", playerName), Arg.string("menu", menu.getFileName()),
+                    Arg.string("error", String.valueOf(failure))));
         }
     }
 

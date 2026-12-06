@@ -5,6 +5,7 @@ import com.ultikits.ultitools.abstracts.gui.declarative.core.BuildContext;
 import com.ultikits.ultitools.abstracts.gui.declarative.engine.DeclarativeGui;
 import com.ultikits.ultitools.abstracts.gui.declarative.widgets.Container;
 import com.ultikits.ultitools.abstracts.gui.declarative.widgets.ItemDisplay;
+import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.text.Messages;
@@ -115,12 +116,12 @@ public final class MenuPaperProbe extends JavaPlugin {
             Object rendered = placeholder.invoke(null, player, "{player} %ultimenuprobe_value%");
 
             var constructor = guiType.getDeclaredConstructor(UiService.class, Scheduler.class, Messages.class,
-                    Player.class, menuType, serviceType, int.class);
+                    PluginLogger.class, Player.class, menuType, serviceType, int.class);
             constructor.setAccessible(true);
             var service = context.getBean(serviceType);
             var menu = serviceType.getMethod("getMenu", String.class).invoke(service, "fixture");
             var gui = (DeclarativeGui) constructor.newInstance(context.getBean(UiService.class), context.getBean(Scheduler.class),
-                    context.getBean(Messages.class), player, menu, service, 200);
+                    context.getBean(Messages.class), new PluginLogger(getName(), getLogger()), player, menu, service, 200);
             verifyIcons(gui, player, context.getBean(ItemRenderer.class));
             var charge = guiType.getDeclaredMethod("charge", Player.class, double.class);
             charge.setAccessible(true);

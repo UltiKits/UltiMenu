@@ -15,6 +15,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Bundled text uses per-recipient MiniMessage catalogues. To keep edits from old `lang/` files, use the [key mapping](docs/migration-6x-to-7x.md), copy them to `plugins/UltiTools/pluginConfig/UltiTools-Menu/messages/<locale>.yml`, and update formatting and named arguments. Old files are not imported.
 - Back up before upgrading and restart after replacing the JAR. UltiMenu stores no item stacks of its own; any framework item data written by 7.x cannot be read by 6.x.
 
+### Fixed
+
+- A paid button that keeps the menu open no longer keeps the money when the player leaves before its
+  commands run on the next tick: the commands are skipped, the price is deposited back, and the server
+  log gets one warning (or, if the economy refuses the deposit, one warning saying so) (#50).
+- 保持菜单打开的收费按钮：玩家在下一 tick 执行命令前离开时，不再只扣钱不执行；命令不执行，退还扣款，并在服务器日志
+  记一条警告（经济系统拒绝入账时也记一条）（#50）。
+
 ### Added
 
 - A menu may explicitly set `open-command: shop` to register `/shop` and `/ultimenu:shop`.

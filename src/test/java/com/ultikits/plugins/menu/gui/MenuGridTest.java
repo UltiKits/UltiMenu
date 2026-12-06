@@ -102,6 +102,8 @@ class MenuGridTest {
     private Economy economy;
     private final AtomicInteger deposits = new AtomicInteger();
     private boolean rejectDeposit;
+    private RuntimeException depositFailure;
+    private RuntimeException formatFailure;
 
     @ConfigureTestBeans
     static void replaceMenuService(BeanOverrides beans) {
@@ -113,6 +115,8 @@ class MenuGridTest {
         MenuTestLog.language("auto", "en");
         deposits.set(0);
         rejectDeposit = false;
+        depositFailure = null;
+        formatFailure = null;
         ((MenuFixtures) service).menus = Map.of();
     }
 
@@ -263,9 +267,10 @@ class MenuGridTest {
             assertThat(click(server, player, 4, ClickType.RIGHT).isCancelled()).isTrue();
             time.advanceTicks(1);
             assertThat(withdrawals).hasValue(1);
-            // A handle that has already ended (retired or cancelled) refunds at once, in the click tick.
-            boolean endedAtOnce = race.equals("retired") || race.equals("cancelled");
-            assertThat(balance).hasValue(endedAtOnce ? 100 : 85);
+            // Even a handle that has already ended (retired or cancelled) does not refund in its own callback:
+            // the deposit waits for the global scheduler's next tick.
+            assertThat(deposits).hasValue(0);
+            assertThat(balance).hasValue(85);
             assertThat(executions).hasValue(0);
             assertThat(held).hasSize(race.equals("disconnect") ? 0 : 1);
             player.disconnect();
@@ -338,6 +343,130 @@ class MenuGridTest {
             assertThat(deposits).hasValue(0);
             assertThat(balance).hasValue(100);
             assertThat(log.messages(Level.WARNING)).isEmpty();
+        }
+    }
+
+    /**
+     * Review of #51: Paper retires an entity's tasks from inside its player-list removal, where loading chunks
+     * is forbidden, and a Vault deposit can fire other plugins' balance events. The retire or cancel callback
+     * must therefore only hand the refund to the global scheduler, which deposits on its own tick.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"retired", "cancelled"})
+    void theRefundRunsAsAGlobalTaskNotInsideTheEndedTasksCallback(String ending, ServerMock server) {
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        AtomicInteger withdrawals = registerEconomy(server, balance);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        ButtonDefinition button = button(4, false);
+        button.setPrice(15);
+        menu.getButtons().put("button", button);
+        List<Runnable> global = new ArrayList<>();
+        Scheduler clickScheduler = stub(scheduler,
+                task -> ending.equals("retired")
+                        ? endedHandle(TaskState.RETIRED, new TaskRetiredException("fixture"))
+                        : endedHandle(TaskState.CANCELLED, new java.util.concurrent.CancellationException("fixture")),
+                task -> {
+                    global.add(task);
+                    return scheduler.global().run(() -> { });
+                });
+
+        try (var log = new MenuTestLog()) {
+            new CustomMenuGui(ui, clickScheduler, messages, plugin.getLogger(), player, menu, service, 200).open();
+            TestTime time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(1);
+            assertThat(withdrawals).hasValue(1);
+            assertThat(deposits).hasValue(0);
+            assertThat(balance).hasValue(85);
+            assertThat(log.messages(Level.WARNING)).isEmpty();
+            assertThat(global).hasSize(1);
+
+            global.getFirst().run();
+            assertThat(executions).hasValue(0);
+            assertThat(deposits).hasValue(1);
+            assertThat(balance).hasValue(100);
+            assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()
+                    + ": they left before the commands of a button in menu click-grid could run.");
+        }
+    }
+
+    /**
+     * When the module is unloaded first, its scheduler refuses new tasks; that cancellation does not come from
+     * an entity's removal, so the refund is made at once rather than lost.
+     */
+    @Test
+    void aCancellationAfterTheSchedulerIsGoneRefundsAtOnce(ServerMock server) {
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        registerEconomy(server, balance);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        ButtonDefinition button = button(4, false);
+        button.setPrice(15);
+        menu.getButtons().put("button", button);
+        Scheduler clickScheduler = stub(scheduler,
+                task -> endedHandle(TaskState.CANCELLED, new java.util.concurrent.CancellationException("unloaded")),
+                task -> {
+                    throw new java.util.concurrent.RejectedExecutionException("owner unloaded");
+                });
+
+        try (var log = new MenuTestLog()) {
+            new CustomMenuGui(ui, clickScheduler, messages, plugin.getLogger(), player, menu, service, 200).open();
+            TestTime time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(1);
+
+            assertThat(executions).hasValue(0);
+            assertThat(deposits).hasValue(1);
+            assertThat(balance).hasValue(100);
+            assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()
+                    + ": they left before the commands of a button in menu click-grid could run.");
+        }
+    }
+
+    /** Review of #51: a provider that throws while depositing or formatting still leaves exactly one warning. */
+    @ParameterizedTest
+    @ValueSource(strings = {"deposit", "format"})
+    void aThrowingEconomyDuringTheRefundIsLoggedOnceAndNotRetried(String failing, ServerMock server) {
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        registerEconomy(server, balance);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        ButtonDefinition button = button(4, false);
+        button.setPrice(15);
+        menu.getButtons().put("button", button);
+
+        try (var log = new MenuTestLog()) {
+            screens.open(player, menu, service);
+            TestTime time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(1);
+            assertThat(balance).hasValue(85);
+            var failure = new IllegalStateException("fixture economy failure");
+            if (failing.equals("deposit")) {
+                depositFailure = failure;
+            } else {
+                formatFailure = failure;
+            }
+            player.disconnect();
+            time.advanceTicks(5);
+
+            assertThat(executions).hasValue(0);
+            assertThat(deposits).hasValue(1);
+            assertThat(balance).hasValue(failing.equals("deposit") ? 85 : 100);
+            String expected = failing.equals("deposit")
+                    ? "Could not refund 15.0 to " + player.getName() + " (menu click-grid): the economy failed with "
+                            + failure + ". Not retried."
+                    : "Refunded 15.0 to " + player.getName() + " (menu click-grid); the economy could not format"
+                            + " the amount: " + failure + ".";
+            assertThat(log.messages(Level.WARNING)).containsExactly(expected);
+            assertThat(log.thrown(Level.WARNING)).containsExactly(failure);
         }
     }
 
@@ -666,6 +795,9 @@ class MenuGridTest {
                     }
                     case "depositPlayer" -> {
                         deposits.incrementAndGet();
+                        if (depositFailure != null) {
+                            throw depositFailure;
+                        }
                         double amount = (double) arguments[1];
                         if (rejectDeposit) {
                             yield new EconomyResponse(0, balance.get(), EconomyResponse.ResponseType.FAILURE, "fixture");
@@ -673,7 +805,12 @@ class MenuGridTest {
                         yield new EconomyResponse(amount, balance.addAndGet((int) amount),
                                 EconomyResponse.ResponseType.SUCCESS, null);
                     }
-                    case "format" -> arguments[0].toString();
+                    case "format" -> {
+                        if (formatFailure != null) {
+                            throw formatFailure;
+                        }
+                        yield arguments[0].toString();
+                    }
                     case "getName" -> "Menu test economy";
                     default -> throw new UnsupportedOperationException(method.getName());
                 });
@@ -683,15 +820,29 @@ class MenuGridTest {
 
     /** A scheduler whose entity contexts hand {@code run} to {@code run}; everything else reaches the real one. */
     private static Scheduler entityRuns(Scheduler real, Function<Runnable, TaskHandle> run) {
+        return stub(real, run, null);
+    }
+
+    /**
+     * A scheduler whose entity and global contexts hand {@code run} to the given functions (a {@code null}
+     * function reaches the real context); everything else reaches the real scheduler.
+     */
+    private static Scheduler stub(Scheduler real, Function<Runnable, TaskHandle> entityRun,
+                                  Function<Runnable, TaskHandle> globalRun) {
         return proxy(Scheduler.class, real, (method, arguments) -> {
-            if (method.getName().equals("entity")) {
-                TaskContext context = real.entity((org.bukkit.entity.Entity) arguments[0]);
-                return proxy(TaskContext.class, context, (contextMethod, contextArguments) ->
-                        contextMethod.getName().equals("run") && contextArguments.length == 1
-                                ? run.apply((Runnable) contextArguments[0])
-                                : contextMethod.invoke(context, contextArguments));
+            Function<Runnable, TaskHandle> run = switch (method.getName()) {
+                case "entity" -> entityRun;
+                case "global" -> globalRun;
+                default -> null;
+            };
+            if (run == null) {
+                return method.invoke(real, arguments);
             }
-            return method.invoke(real, arguments);
+            TaskContext context = (TaskContext) method.invoke(real, arguments);
+            return proxy(TaskContext.class, context, (contextMethod, contextArguments) ->
+                    contextMethod.getName().equals("run") && contextArguments.length == 1
+                            ? run.apply((Runnable) contextArguments[0])
+                            : contextMethod.invoke(context, contextArguments));
         });
     }
 

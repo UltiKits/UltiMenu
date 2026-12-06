@@ -36,6 +36,11 @@ public final class MenuTestLog extends Handler implements AutoCloseable {
                 .map(record -> record.getMessage().substring(PREFIX.length())).toList();
     }
 
+    public List<Throwable> thrown(Level level) {
+        return records.stream().filter(record -> record.getLevel().equals(level) && record.getThrown() != null)
+                .map(LogRecord::getThrown).toList();
+    }
+
     @Override
     public void flush() {
     }

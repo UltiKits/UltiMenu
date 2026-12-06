@@ -39,3 +39,5 @@ menu.log.bind_unknown_material: "Unknown bound material in <file>: <material>; i
 menu.log.bind_not_item: "Bound material in <file> is not an item: <material>; item binding skipped"
 menu.log.refund_offline: "Refunded <price> to <player>: they left before the commands of a button in menu <menu> could run."
 menu.log.refund_failed: "Could not refund <price> to <player> (the economy refused the deposit): they left before the commands of a button in menu <menu> could run."
+menu.log.refund_error: "Could not refund <price> to <player> (menu <menu>): the economy failed with <error>. Not retried."
+menu.log.refund_unformatted: "Refunded <price> to <player> (menu <menu>); the economy could not format the amount: <error>."

@@ -15,6 +15,7 @@ import com.ultikits.ultitools.item.ItemSpec;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskRetiredException;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.GridSession;
@@ -28,8 +29,10 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
@@ -201,24 +204,63 @@ public final class CustomMenuGui extends DeclarativeGui {
      * can notice the player has left (the task never ran, or it ran with the player offline) cannot both pay.
      */
     private final class Charge {
-        private final Player player;
+        private final UUID playerId;
+        private final String playerName;
         private final double price;
         private final AtomicBoolean settled = new AtomicBoolean();
 
         private Charge(Player player, double price) {
-            this.player = player;
+            this.playerId = player.getUniqueId();
+            this.playerName = player.getName();
             this.price = price;
         }
 
+        /**
+         * Hands the deposit to the global scheduler. Paper retires an entity's tasks from inside its removal
+         * from the player list, where loading chunks is forbidden, and a deposit can fire other plugins'
+         * balance events; so the retire callback only schedules, and the deposit runs on the next global tick,
+         * by UUID, without the player entity. If this module is already unloaded its scheduler refuses the
+         * task; that cancellation comes from the unload, not an entity removal, so the deposit is made at once.
+         */
         private void refund() {
             if (!(price > 0) || !settled.compareAndSet(false, true)) {
                 return;
             }
-            Arg[] args = {Arg.string("price", EconomyUtils.format(price)), Arg.string("player", player.getName()),
-                    Arg.string("menu", menu.getFileName())};
-            var key = EconomyUtils.deposit(player, price)
-                    ? messages.key("menu.log.refund_offline") : messages.key("menu.log.refund_failed");
-            logger.warn(LegacyConfigText.plain(messages.render(key, Audience.empty(), args)));
+            try {
+                scheduler.global().run(this::deposit);
+            } catch (RejectedExecutionException unloaded) {
+                deposit();
+            }
+        }
+
+        private void deposit() {
+            boolean deposited;
+            try {
+                deposited = EconomyUtils.deposit(playerId, price);
+            } catch (RuntimeException failure) {
+                warn(failure, messages.key("menu.log.refund_error"), String.valueOf(price));
+                return;
+            }
+            String amount;
+            try {
+                amount = EconomyUtils.format(price);
+            } catch (RuntimeException failure) {
+                warn(failure, deposited ? messages.key("menu.log.refund_unformatted")
+                        : messages.key("menu.log.refund_failed"), String.valueOf(price));
+                return;
+            }
+            var key = deposited ? messages.key("menu.log.refund_offline") : messages.key("menu.log.refund_failed");
+            logger.warn(text(key, amount, null));
+        }
+
+        private void warn(RuntimeException failure, MessageKey key, String amount) {
+            logger.warn(failure, text(key, amount, failure));
+        }
+
+        private String text(MessageKey key, String amount, Throwable failure) {
+            return LegacyConfigText.plain(messages.render(key, Audience.empty(), Arg.string("price", amount),
+                    Arg.string("player", playerName), Arg.string("menu", menu.getFileName()),
+                    Arg.string("error", String.valueOf(failure))));
         }
     }
 

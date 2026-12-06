@@ -91,7 +91,7 @@ for players only, takes no arguments, and requires **both** `ultikits.menu.use` 
 
 ## 📦 安装
 
-1. 使用 Paper 26.3、Java 25 和 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.1.0 或更高版本。本模块声明 `api-version: 710`，更早的框架会拒绝加载它
+1. 使用 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.1.0 或更高版本。本模块声明 `api-version: 710`，更早的框架会拒绝加载它
 2. 将 UltiMenu JAR 放入 `plugins/UltiTools/plugins/` 目录
 3. 重启服务器（`/ul reload` 只重载配置，不会加载新的模块 JAR）
 4. 首次启动会按框架 `language`（设为 `auto` 时按 `fallback-language`）生成 `menus/example.yml`，支持中文和英文，其他语言使用英文示例。已有的 `menus/` 目录不会被改动

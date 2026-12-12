@@ -195,6 +195,18 @@ class MenuGridTest {
     }
 
     @Test
+    void invalidSlotsDoNotHideValidButtons(ServerMock server) {
+        var player = server.addPlayer();
+        var menu = menu();
+        menu.getButtons().put("low", button(-1, false));
+        menu.getButtons().put("valid", button(4, false));
+        menu.getButtons().put("high", button(menu.getSize(), false));
+        screens.open(player, menu, service);
+        new TestTime(server).advanceTicks(1);
+        assertThat(player.getOpenInventory().getTopInventory().getItem(4).getType()).isEqualTo(Material.DIAMOND);
+    }
+
+    @Test
     void aPaidButtonThatStaysOpenChargesOnceAndRunsItsCommandsOnce(ServerMock server) {
         AtomicInteger executions = registerCounter(server);
         AtomicInteger balance = new AtomicInteger(100);

@@ -77,7 +77,7 @@ public final class CustomMenuGui extends DeclarativeGui {
                 }
                 int slot = button.getPosition();
                 if (slot < 0 || slot >= menu.getSize()) {
-                    throw new IndexOutOfBoundsException("Button slot " + slot + " outside menu size " + menu.getSize());
+                    continue;
                 }
                 root.child(ItemDisplay.builder(item(button)).slot(slot)
                         .onClick(click -> handleButtonClick(button, click.session())).build());

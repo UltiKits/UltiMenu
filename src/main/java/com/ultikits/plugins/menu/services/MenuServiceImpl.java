@@ -218,9 +218,16 @@ public class MenuServiceImpl implements MenuService {
             Map<String, ButtonDefinition> buttons = new HashMap<>();
             for (String buttonId : buttonsSection.getKeys(false)) {
                 ButtonDefinition button = parseButton(buttonsSection.getConfigurationSection(buttonId), buttonId, file.getName());
-                if (button != null) {
-                    buttons.put(buttonId, button);
+                if (button == null) {
+                    continue;
                 }
+                int position = button.getPosition();
+                if (position < 0 || position >= size) {
+                    logger.warn(serverText("menu.log.invalid_position", Arg.string("button", buttonId),
+                            Arg.string("file", file.getName()), Arg.number("position", position), Arg.number("max", size - 1)));
+                    continue;
+                }
+                buttons.put(buttonId, button);
             }
             menu.setButtons(buttons);
         } else {

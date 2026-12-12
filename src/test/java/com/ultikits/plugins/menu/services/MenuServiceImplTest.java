@@ -73,6 +73,24 @@ class MenuServiceImplTest {
         }
     }
 
+    @Test
+    void reloadSkipsInvalidPositions() throws IOException {
+        writeMenuYaml("shop.yml", """
+                title: Shop
+                size: 9
+                buttons:
+                  low: {item: PAPER, position: -1}
+                  first: {item: BOOK, position: 0}
+                  last: {item: BOOK, position: 8}
+                  high: {item: PAPER, position: 9}
+                """);
+        service.reload();
+        assertThat(service.getMenu("shop").getButtons()).containsOnlyKeys("first", "last");
+        assertThat(log.messages(Level.WARNING)).contains(
+                "Skipping button low in shop.yml with position -1 outside 0-8",
+                "Skipping button high in shop.yml with position 9 outside 0-8");
+    }
+
     // ==================== Loading Tests ====================
 
     @Nested

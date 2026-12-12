@@ -194,6 +194,94 @@ class MenuGridTest {
         assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(view.getTopInventory());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"\u00A0", "\u3000"})
+    void commandFailureLogOmitsUnicodeSeparatedArguments(String separator, ServerMock server) {
+        registerEconomy(server, new AtomicInteger(100));
+        var player = server.addPlayer();
+        var menu = menu();
+        var button = button(4, false);
+        button.setId("reward");
+        button.setPrice(15);
+        String label = "failmenu" + COMMAND_IDS.incrementAndGet();
+        String command = label + separator + "secret";
+        // MockBukkit splits only on ASCII spaces, so register the raw input to reach the throwing handler.
+        registerFailingCommand(server, command);
+        button.setConsoleCommands(List.of(command));
+        menu.getButtons().put("reward", button);
+
+        try (var log = new MenuTestLog()) {
+            screens.open(player, menu, service);
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(log.messages(Level.WARNING)).singleElement().asString()
+                    .contains(label).doesNotContain("secret");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,false,normal", "false,false,normal", "true,true,normal", "false,true,normal",
+            "true,false,refused", "true,false,throws", "true,false,submenu"})
+    void paidCommandFailureRefundsOnce(boolean close, boolean partial, String scenario, ServerMock server) {
+        rejectDeposit = scenario.equals("refused");
+        if (scenario.equals("throws")) {
+            depositFailure = new IllegalStateException("fixture economy failure");
+        }
+        boolean unconfirmed = rejectDeposit || depositFailure != null;
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(100);
+        var withdrawals = registerEconomy(server, balance);
+        var player = server.addPlayer();
+        var menu = menu();
+        var button = button(4, close);
+        button.setId("reward");
+        button.setPrice(15);
+        String label = "failmenu" + COMMAND_IDS.incrementAndGet();
+        registerFailingCommand(server, label);
+        if (scenario.equals("submenu")) {
+            var child = menu();
+            child.setFileName("child");
+            child.setTitle("Child");
+            ((MenuFixtures) service).menus = Map.of("child", child);
+            player.addAttachment(server.getPluginManager().getPlugin("UltiTools"))
+                    .setPermission(MenuAccess.BASE_PERMISSION, true);
+            button.setOpenMenu("child");
+        }
+        if (partial) {
+            button.setConsoleCommands(List.of(label + " secret", counterLabel));
+        } else {
+            button.setPlayerCommands(List.of(label + " secret", counterLabel));
+        }
+        menu.getButtons().put("reward", button);
+
+        try (var log = new MenuTestLog()) {
+            var session = screens.open(player, menu, service);
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(withdrawals).hasValue(1);
+            assertThat(deposits).hasValue(1);
+            assertThat(balance).hasValue(unconfirmed ? 85 : 100);
+            assertThat(executions).hasValue(partial ? 1 : 0);
+            assertThat(session.isOpen()).isEqualTo(!close);
+            if (scenario.equals("submenu")) {
+                assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isNotEqualTo("Child");
+            }
+            var assertions = new MessageAssertions(messages);
+            assertions.assertMessage(player, messages.key("menu.economy.charged"), Arg.string("price", "15.0"));
+            assertions.assertMessage(player, messages.key(unconfirmed ? "menu.economy.refund_failed"
+                    : "menu.economy.command_failed"));
+            assertThat(player.nextComponentMessage()).isNull();
+            assertThat(log.messages(Level.WARNING)).anySatisfy(line ->
+                    assertThat(line).contains("click-grid", "reward", player.getName(), label));
+            assertThat(log.messages(Level.WARNING)).allSatisfy(line ->
+                    assertThat(line).doesNotContain("secret", "they left"));
+        }
+    }
+
     @Test
     void invalidSlotsDoNotHideValidButtons(ServerMock server) {
         var player = server.addPlayer();
@@ -463,22 +551,24 @@ class MenuGridTest {
         }
     }
 
-    /**
-     * When the module is unloaded first, its scheduler refuses new tasks; that cancellation does not come from
-     * an entity's removal, so the refund is made at once rather than lost.
-     */
-    @Test
-    void aCancellationAfterTheSchedulerIsGoneRefundsAtOnce(ServerMock server) {
+    @ParameterizedTest
+    @ValueSource(strings = {"rejected", "cancelled"})
+    void aSchedulerRejectionOrCancellationDuringUnloadRefundsAtOnce(String outcome, ServerMock server) {
         AtomicInteger executions = registerCounter(server);
         AtomicInteger balance = new AtomicInteger(100);
-        registerEconomy(server, balance);
+        var withdrawals = registerEconomy(server, balance);
         PlayerMock player = server.addPlayer();
         MenuDefinition menu = menu();
         ButtonDefinition button = button(4, false);
         button.setPrice(15);
         menu.getButtons().put("button", button);
         Scheduler clickScheduler = stub(scheduler,
-                task -> endedHandle(TaskState.CANCELLED, new java.util.concurrent.CancellationException("unloaded")),
+                task -> {
+                    if (outcome.equals("rejected")) {
+                        throw new java.util.concurrent.RejectedExecutionException("owner unloaded");
+                    }
+                    return endedHandle(TaskState.CANCELLED, new java.util.concurrent.CancellationException("unloaded"));
+                },
                 task -> {
                     throw new java.util.concurrent.RejectedExecutionException("owner unloaded");
                 });
@@ -491,6 +581,7 @@ class MenuGridTest {
             time.advanceTicks(1);
 
             assertThat(executions).hasValue(0);
+            assertThat(withdrawals).hasValue(1);
             assertThat(deposits).hasValue(1);
             assertThat(balance).hasValue(100);
             assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()
@@ -942,6 +1033,15 @@ class MenuGridTest {
             }
         };
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
+    }
+
+    private static void registerFailingCommand(ServerMock server, String label) {
+        assertThat(server.getCommandMap().register("menutest", new Command(label) {
+            @Override
+            public boolean execute(CommandSender sender, String command, String[] arguments) {
+                throw new IllegalStateException("secret");
+            }
+        })).isTrue();
     }
 
     private AtomicInteger registerCounter(ServerMock server) {

@@ -31,10 +31,13 @@ import org.bukkit.entity.Player;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 public final class CustomMenuGui extends DeclarativeGui {
@@ -134,7 +137,7 @@ public final class CustomMenuGui extends DeclarativeGui {
         if (!charge(player, button.getPrice())) {
             return;
         }
-        Charge charge = new Charge(player, button.getPrice());
+        Charge charge = new Charge(player, button);
 
         List<String> playerCommands = expandCommands(button.getPlayerCommands());
         List<String> consoleCommands = expandCommands(button.getConsoleCommands());
@@ -146,7 +149,7 @@ public final class CustomMenuGui extends DeclarativeGui {
             // Commands run on the player's next tick, outside the click event. If that task never runs
             // (the player left and the entity task was retired, or this module was unloaded first), the
             // player has paid for nothing: give the price back (UltiKits/UltiMenu#50).
-            scheduler.entity(player).run(() -> dispatch(playerCommands, consoleCommands, nextMenu, charge))
+            submitCommands(player, () -> dispatch(playerCommands, consoleCommands, nextMenu, charge))
                     .completion().whenComplete((ignored, failure) -> {
                         Throwable cause = taskCause(failure);
                         if (cause instanceof TaskRetiredException || cause instanceof CancellationException) {
@@ -159,6 +162,17 @@ public final class CustomMenuGui extends DeclarativeGui {
     private static Throwable taskCause(Throwable failure) {
         return failure instanceof CompletionException && failure.getCause() != null
                 ? failure.getCause() : failure;
+    }
+
+    private record CommandSubmission(CompletionStage<Void> completion) {}
+
+    private CommandSubmission submitCommands(Player player, Runnable commands) {
+        try {
+            return new CommandSubmission(scheduler.entity(player).run(commands).completion());
+        } catch (RejectedExecutionException unloaded) {
+            // No handle was returned. Treat this like cancellation before the first command tick.
+            return new CommandSubmission(CompletableFuture.failedStage(new CancellationException(unloaded.getMessage())));
+        }
     }
 
     private boolean charge(Player player, double price) {
@@ -200,29 +214,68 @@ public final class CustomMenuGui extends DeclarativeGui {
             charge.refund(false);
             return;
         }
-        playerCommands.forEach(player::performCommand);
-        consoleCommands.forEach(command -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command));
+        if (!runCommands(playerCommands, player::performCommand, charge)
+                || !runCommands(consoleCommands, command -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command), charge)) {
+            return;
+        }
         if (nextMenu != null) {
             new CustomMenuGui(ui, scheduler, messages, logger, player, nextMenu, menuService, clickCooldownMs, nanoTime).open();
         }
     }
 
-    /**
-     * The price one click withdrew. {@link #refund(boolean)} gives it back at most once, so the two places that
-     * can notice the player has left (the task never ran, or it ran with the player offline) cannot both pay.
-     */
+    private boolean runCommands(List<String> commands, Consumer<String> execute, Charge charge) {
+        for (String command : commands) {
+            try {
+                execute.accept(command);
+            } catch (RuntimeException failure) {
+                if (!(charge.price > 0)) {
+                    throw failure;
+                }
+                // Bukkit exceptions can include the entire command, including private arguments.
+                String normalized = command.replaceAll("[\\p{javaWhitespace}\\p{Zs}]+", " ").trim();
+                charge.commandFailed(normalized.split(" ", 2)[0]);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** One withdrawal per click, with at most one refund attempt. */
     private final class Charge {
         private final UUID playerId;
         private final String playerName;
+        private final String buttonId;
         private final double price;
         private final AtomicBoolean refundRequested = new AtomicBoolean();
         private final AtomicBoolean depositClaimed = new AtomicBoolean();
         private final Thread serverThread = Thread.currentThread();
 
-        private Charge(Player player, double price) {
+        private Charge(Player player, ButtonDefinition button) {
             this.playerId = player.getUniqueId();
             this.playerName = player.getName();
-            this.price = price;
+            this.buttonId = button.getId();
+            this.price = button.getPrice();
+        }
+
+        private void commandFailed(String label) {
+            if (!refundRequested.compareAndSet(false, true)) {
+                return;
+            }
+            // Dispatch is already on the player's tick. Settle here so the player gets the actual outcome.
+            boolean refunded;
+            try {
+                refunded = EconomyUtils.deposit(playerId, price);
+            } catch (RuntimeException failure) {
+                warn(failure, messages.key("menu.log.refund_error"), String.valueOf(price));
+                refunded = false;
+            }
+            var key = refunded ? messages.key("menu.log.command_refunded") : messages.key("menu.log.command_refund_failed");
+            logger.warn(LegacyConfigText.plain(messages.render(key, Audience.empty(),
+                    Arg.string("menu", menu.getFileName()), Arg.string("button", buttonId),
+                    Arg.string("player", playerName), Arg.string("command", label),
+                    Arg.string("price", String.valueOf(price)))));
+            messages.send(viewer(), refunded ? messages.key("menu.economy.command_failed")
+                    : messages.key("menu.economy.refund_failed"));
         }
 
         /**

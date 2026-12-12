@@ -168,10 +168,14 @@ buttons:
 
 | 权限 | 描述 | 默认 |
 |------|------|------|
-| `ultikits.menu.use` | 使用 /menu 命令打开菜单 | 玩家 |
+| `ultikits.menu.use` | 使用 /menu 命令打开菜单 | OP |
 | `ultikits.menu.admin` | 使用 /menu reload 重载菜单 | OP |
 
-菜单和按钮可通过 `permission` 字段设置额外权限。
+非 OP 玩家需要显式授予基础权限 `ultikits.menu.use`。例如，`menus/shop.yml` 中的 `permission: ""` 只取消该菜单的额外权限要求，玩家使用 `/menu shop` 仍需基础权限。按钮也可单独设置权限。
+
+Grant `ultikits.menu.use` explicitly to non-OP players. For example, setting `permission: ""` in
+`menus/shop.yml` removes only the extra menu permission. Opening `/menu shop` still requires
+`ultikits.menu.use`.
 
 ## 🔌 软依赖
 

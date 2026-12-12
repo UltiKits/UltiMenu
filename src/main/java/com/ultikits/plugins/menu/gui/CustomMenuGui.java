@@ -77,7 +77,7 @@ public final class CustomMenuGui extends DeclarativeGui {
                 }
                 int slot = button.getPosition();
                 if (slot < 0 || slot >= menu.getSize()) {
-                    throw new IndexOutOfBoundsException("Button slot " + slot + " outside menu size " + menu.getSize());
+                    continue;
                 }
                 root.child(ItemDisplay.builder(item(button)).slot(slot)
                         .onClick(click -> handleButtonClick(button, click.session())).build());
@@ -148,17 +148,17 @@ public final class CustomMenuGui extends DeclarativeGui {
             // player has paid for nothing: give the price back (UltiKits/UltiMenu#50).
             scheduler.entity(player).run(() -> dispatch(playerCommands, consoleCommands, nextMenu, charge))
                     .completion().whenComplete((ignored, failure) -> {
-                        if (neverRan(failure)) {
-                            charge.refund();
+                        Throwable cause = taskCause(failure);
+                        if (cause instanceof TaskRetiredException || cause instanceof CancellationException) {
+                            charge.refund(cause instanceof TaskRetiredException);
                         }
                     });
         }
     }
 
-    private static boolean neverRan(Throwable failure) {
-        Throwable cause = failure instanceof CompletionException && failure.getCause() != null
+    private static Throwable taskCause(Throwable failure) {
+        return failure instanceof CompletionException && failure.getCause() != null
                 ? failure.getCause() : failure;
-        return cause instanceof TaskRetiredException || cause instanceof CancellationException;
     }
 
     private boolean charge(Player player, double price) {
@@ -189,7 +189,7 @@ public final class CustomMenuGui extends DeclarativeGui {
                           Charge charge) {
         Player player = viewer();
         if (!player.isOnline()) {
-            charge.refund();
+            charge.refund(false);
             return;
         }
         playerCommands.forEach(player::performCommand);
@@ -200,14 +200,16 @@ public final class CustomMenuGui extends DeclarativeGui {
     }
 
     /**
-     * The price one click withdrew. {@link #refund()} gives it back at most once, so the two places that
+     * The price one click withdrew. {@link #refund(boolean)} gives it back at most once, so the two places that
      * can notice the player has left (the task never ran, or it ran with the player offline) cannot both pay.
      */
     private final class Charge {
         private final UUID playerId;
         private final String playerName;
         private final double price;
-        private final AtomicBoolean settled = new AtomicBoolean();
+        private final AtomicBoolean refundRequested = new AtomicBoolean();
+        private final AtomicBoolean depositClaimed = new AtomicBoolean();
+        private final Thread serverThread = Thread.currentThread();
 
         private Charge(Player player, double price) {
             this.playerId = player.getUniqueId();
@@ -216,24 +218,35 @@ public final class CustomMenuGui extends DeclarativeGui {
         }
 
         /**
-         * Hands the deposit to the global scheduler. Paper retires an entity's tasks from inside its removal
-         * from the player list, where loading chunks is forbidden, and a deposit can fire other plugins'
-         * balance events; so the retire callback only schedules, and the deposit runs on the next global tick,
-         * by UUID, without the player entity. If this module is already unloaded its scheduler refuses the
-         * task; that cancellation comes from the unload, not an entity removal, so the deposit is made at once.
+         * Vault can fire balance events during a deposit, so defer it past player removal.
+         * Unload can reject the submission or cancel an accepted task before its global tick.
          */
-        private void refund() {
-            if (!(price > 0) || !settled.compareAndSet(false, true)) {
+        private void refund(boolean retiring) {
+            if (!(price > 0) || !refundRequested.compareAndSet(false, true)) {
                 return;
             }
+            // Only the global tick establishes that player removal has finished. Cancellation
+            // can arrive from another retirement callback after this method returns.
             try {
-                scheduler.global().run(this::deposit);
+                scheduler.global().run(() -> deposit(false)).completion().whenComplete((ignored, failure) -> {
+                    if (taskCause(failure) instanceof CancellationException) {
+                        deposit(retiring);
+                    }
+                });
             } catch (RejectedExecutionException unloaded) {
-                deposit();
+                deposit(retiring);
             }
         }
 
-        private void deposit() {
+        private void deposit(boolean removalUncertain) {
+            // Claim before calling Vault. Even a throwing provider may already have credited the account.
+            if (!depositClaimed.compareAndSet(false, true)) {
+                return;
+            }
+            if (removalUncertain || Thread.currentThread() != serverThread) {
+                logger.warn(text(messages.key("menu.log.refund_pending"), String.valueOf(price), null));
+                return;
+            }
             boolean deposited;
             try {
                 deposited = EconomyUtils.deposit(playerId, price);
@@ -260,6 +273,7 @@ public final class CustomMenuGui extends DeclarativeGui {
         private String text(MessageKey key, String amount, Throwable failure) {
             return LegacyConfigText.plain(messages.render(key, Audience.empty(), Arg.string("price", amount),
                     Arg.string("player", playerName), Arg.string("menu", menu.getFileName()),
+                    Arg.string("uuid", playerId.toString()),
                     Arg.string("error", String.valueOf(failure))));
         }
     }

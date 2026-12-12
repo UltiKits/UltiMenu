@@ -294,6 +294,32 @@ class MenuGridTest {
         assertThat(player.getOpenInventory().getTopInventory().getItem(4).getType()).isEqualTo(Material.DIAMOND);
     }
 
+    @ParameterizedTest
+    @CsvSource({"100,menu.economy.charged,1", "14,menu.economy.insufficient,0"})
+    void formatFailureDoesNotChangeTheClickOutcome(int initialBalance, String notice, int purchases, ServerMock server) {
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(initialBalance);
+        var withdrawals = registerEconomy(server, balance);
+        formatFailure = new IllegalStateException("Cannot format price");
+        var player = server.addPlayer();
+        var menu = menu();
+        var paid = button(4, false);
+        paid.setPrice(15);
+        menu.getButtons().put("paid", paid);
+        screens.open(player, menu, service);
+        var time = new TestTime(server);
+        time.advanceTicks(1);
+
+        click(server, player, 4, ClickType.RIGHT);
+        time.advanceTicks(3);
+
+        assertThat(withdrawals).hasValue(purchases);
+        assertThat(executions).hasValue(purchases);
+        assertThat(deposits).hasValue(0);
+        assertThat(balance).hasValue(initialBalance - 15 * purchases);
+        new MessageAssertions(messages).assertMessage(player, messages.key(notice), Arg.string("price", "15.0"));
+    }
+
     @Test
     void aPaidButtonThatStaysOpenChargesOnceAndRunsItsCommandsOnce(ServerMock server) {
         AtomicInteger executions = registerCounter(server);

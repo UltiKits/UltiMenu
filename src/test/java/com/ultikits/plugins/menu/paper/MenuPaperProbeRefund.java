@@ -1,9 +1,9 @@
 package com.ultikits.plugins.menu.paper;
 
-import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.milkbowl.vault.economy.Economy;
+import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -11,21 +11,25 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 
 /** Single-player fixture for the refund-disconnect checklist row on disposable Paper servers. */
 final class MenuPaperProbeRefund implements Listener {
     private final JavaPlugin plugin;
     private Player player;
     private Economy economy;
-    private int clickTick;
+    private Economy observer;
     private int chargeTick = -1;
 
     MenuPaperProbeRefund(JavaPlugin plugin) {
         this.plugin = plugin;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.LOWEST)
     public void clicked(InventoryClickEvent event) {
         if (player != null || event.getRawSlot() != 4 || !(event.getWhoClicked() instanceof Player viewer)
                 || !PlainTextComponentSerializer.plainText().serialize(event.getView().title()).equals("Refund probe")) {
@@ -37,32 +41,47 @@ final class MenuPaperProbeRefund implements Listener {
             return;
         }
         player = viewer;
-        clickTick = Bukkit.getCurrentTick();
+        chargeTick = -1;
+        // Paper processes a kick during connection handling, before the tick-end event.
+        // Observe the actual withdrawal so the kick is requested while that phase is still ahead.
+        var provider = economy;
+        observer = (Economy) Proxy.newProxyInstance(Economy.class.getClassLoader(), new Class<?>[]{Economy.class},
+                (proxy, method, args) -> {
+                    Object result;
+                    try {
+                        result = method.invoke(provider, args);
+                    } catch (InvocationTargetException failure) {
+                        throw failure.getCause();
+                    }
+                    if (method.getName().equals("withdrawPlayer") && args[0] == viewer && chargeTick == -1
+                            && (double) args[1] == 15 && ((EconomyResponse) result).transactionSuccess()) {
+                        charged(viewer, provider.getBalance(viewer));
+                    }
+                    return result;
+                });
+        var current = observer;
+        Bukkit.getServicesManager().register(Economy.class, current, plugin, ServicePriority.Highest);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (observer == current) {
+                plugin.getLogger().warning("Refund probe timed out waiting for the charge or quit");
+                clear();
+            }
+        }, 5L);
     }
 
-    // The GUI can process the click on the next UI tick. Wait until the charge and enqueue have finished.
-    @EventHandler
-    public void tickEnded(ServerTickEndEvent event) {
-        if (player == null) {
-            return;
-        }
-        int tick = Bukkit.getCurrentTick();
-        if (economy.getBalance(player) == 85) {
-            chargeTick = tick;
-            plugin.getLogger().info("Refund probe balance=85 chargeTick=" + tick);
-            // An independent entity task distinguishes retirement from a later offline dispatch.
-            player.getScheduler().run(plugin,
-                    task -> plugin.getLogger().warning("Refund probe entity task ran"),
-                    () -> plugin.getLogger().info("Refund probe retiredTick=" + Bukkit.getCurrentTick()));
-            player.kick(Component.text("Refund probe"));
-            if (player != null) {
-                plugin.getLogger().warning("Refund probe missed same-tick removal");
-                player = null;
-            }
-        } else if (tick > clickTick) {
-            plugin.getLogger().warning("Refund probe missed the charge");
-            player = null;
-        }
+    private void charged(Player viewer, double balance) {
+        chargeTick = Bukkit.getCurrentTick();
+        plugin.getLogger().info("Refund probe balance=" + balance + " chargeTick=" + chargeTick);
+        viewer.getScheduler().run(plugin,
+                task -> plugin.getLogger().warning("Refund probe entity task ran"),
+                () -> plugin.getLogger().info("Refund probe retiredTick=" + Bukkit.getCurrentTick()));
+        viewer.kick(Component.text("Refund probe"));
+    }
+
+    private void clear() {
+        Bukkit.getServicesManager().unregister(Economy.class, observer);
+        observer = null;
+        player = null;
     }
 
     @EventHandler
@@ -71,7 +90,7 @@ final class MenuPaperProbeRefund implements Listener {
             return;
         }
         var id = player.getUniqueId();
-        player = null;
+        clear();
         int tick = Bukkit.getCurrentTick();
         plugin.getLogger().info("Refund probe quitTick=" + tick);
         if (tick == chargeTick) {

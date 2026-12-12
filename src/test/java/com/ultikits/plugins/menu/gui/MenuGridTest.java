@@ -423,7 +423,7 @@ class MenuGridTest {
             assertThat(deposits).hasValue(1);
             assertThat(balance).hasValue(100);
             assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()
-                    + ": they left before the commands of a button in menu click-grid could run.");
+                    + ": the button commands in menu click-grid did not run.");
         }
     }
 
@@ -487,8 +487,8 @@ class MenuGridTest {
             assertThat(deposits).hasValue(1);
             assertThat(balance).hasValue(85);
             assertThat(log.messages(Level.WARNING)).containsExactly("Could not refund 15.0 to " + player.getName()
-                    + " (the economy refused the deposit): they left before the commands of a button in menu"
-                    + " click-grid could run.");
+                    + " (the economy refused the deposit): the button commands in menu"
+                    + " click-grid did not run.");
         }
     }
 
@@ -593,7 +593,7 @@ class MenuGridTest {
             assertThat(deposits).hasValue(1);
             assertThat(balance).hasValue(100);
             assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()
-                    + ": they left before the commands of a button in menu click-grid could run.");
+                    + ": the button commands in menu click-grid did not run.");
         }
     }
 
@@ -631,7 +631,7 @@ class MenuGridTest {
             assertThat(deposits).hasValue(1);
             assertThat(balance).hasValue(100);
             assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()
-                    + ": they left before the commands of a button in menu click-grid could run.");
+                    + ": the button commands in menu click-grid did not run.");
         }
     }
 

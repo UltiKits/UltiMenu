@@ -189,15 +189,23 @@ public final class CustomMenuGui extends DeclarativeGui {
             return false;
         }
         if (!EconomyUtils.has(player, price)) {
-            messages.send(player, messages.key("menu.economy.insufficient"), Arg.string("price", priceText(price)));
+            messages.send(player, messages.key("menu.economy.insufficient"), Arg.string("price", formatPrice(price)));
             return false;
         }
         if (!EconomyUtils.withdraw(player, price)) {
             messages.send(player, messages.key("menu.economy.withdraw_failed"));
             return false;
         }
-        messages.send(player, messages.key("menu.economy.charged"), Arg.string("price", priceText(price)));
+        messages.send(player, messages.key("menu.economy.charged"), Arg.string("price", formatPrice(price)));
         return true;
+    }
+
+    private static String formatPrice(double price) {
+        try {
+            return priceText(price);
+        } catch (RuntimeException ignored) {
+            return String.valueOf(price);
+        }
     }
 
     private List<String> expandCommands(List<String> commands) {

@@ -103,6 +103,7 @@ class MenuGridTest {
     private final AtomicInteger deposits = new AtomicInteger();
     private boolean rejectDeposit;
     private RuntimeException depositFailure;
+    private boolean nullPriceText;
     private RuntimeException formatFailure;
 
     @ConfigureTestBeans
@@ -116,6 +117,7 @@ class MenuGridTest {
         deposits.set(0);
         rejectDeposit = false;
         depositFailure = null;
+        nullPriceText = false;
         formatFailure = null;
         ((MenuFixtures) service).menus = Map.of();
     }
@@ -361,6 +363,15 @@ class MenuGridTest {
     @ParameterizedTest
     @ValueSource(strings = {"disconnect", "retired", "cancelled", "offline-run"})
     void aPlayerWhoLeavesBeforeTheQueuedCommandsGetsTheChargeRefunded(String race, ServerMock server) {
+        assertQueuedRefund(race, server, false);
+    }
+
+    @Test
+    void nullPriceTextUsesTheNumericPriceInTheRefundLog(ServerMock server) {
+        assertQueuedRefund("disconnect", server, true);
+    }
+
+    private void assertQueuedRefund(String race, ServerMock server, boolean nullOnRefund) {
         AtomicInteger executions = registerCounter(server);
         AtomicInteger balance = new AtomicInteger(100);
         AtomicInteger withdrawals = registerEconomy(server, balance);
@@ -398,6 +409,7 @@ class MenuGridTest {
             assertThat(deposits).hasValue(0);
             assertThat(balance).hasValue(85);
             assertThat(executions).hasValue(0);
+            nullPriceText = nullOnRefund;
             assertThat(held).hasSize(race.equals("disconnect") ? 0 : 1);
             player.disconnect();
             assertThat(player.isOnline()).isFalse();
@@ -621,6 +633,32 @@ class MenuGridTest {
             assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()
                     + ": they left before the commands of a button in menu click-grid could run.");
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"100,menu.economy.charged,1", "14,menu.economy.insufficient,0"})
+    void nullPriceTextUsesTheNumericPrice(int funds, String notice, int purchases, ServerMock server) {
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(funds);
+        var withdrawals = registerEconomy(server, balance);
+        nullPriceText = true;
+        var player = server.addPlayer();
+        var menu = menu();
+        var button = button(4, false);
+        button.setPrice(15);
+        menu.getButtons().put("paid", button);
+        screens.open(player, menu, service);
+        var time = new TestTime(server);
+        time.advanceTicks(1);
+
+        click(server, player, 4, ClickType.RIGHT);
+        time.advanceTicks(3);
+
+        assertThat(withdrawals).hasValue(purchases);
+        assertThat(executions).hasValue(purchases);
+        assertThat(deposits).hasValue(0);
+        assertThat(balance).hasValue(funds - 15 * purchases);
+        new MessageAssertions(messages).assertMessage(player, messages.key(notice), Arg.string("price", "15.0"));
     }
 
     /** Review of #51: a provider that throws while depositing or formatting still leaves exactly one warning. */
@@ -1004,7 +1042,7 @@ class MenuGridTest {
                         if (formatFailure != null) {
                             throw formatFailure;
                         }
-                        yield arguments[0].toString();
+                        yield nullPriceText ? null : arguments[0].toString();
                     }
                     case "getName" -> "Menu test economy";
                     default -> throw new UnsupportedOperationException(method.getName());

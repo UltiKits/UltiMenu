@@ -175,6 +175,11 @@ public final class CustomMenuGui extends DeclarativeGui {
         }
     }
 
+    private static String priceText(double price) {
+        String formatted = EconomyUtils.format(price);
+        return formatted != null ? formatted : String.valueOf(price);
+    }
+
     private boolean charge(Player player, double price) {
         if (!(price > 0)) {
             return true;
@@ -197,7 +202,7 @@ public final class CustomMenuGui extends DeclarativeGui {
 
     private static String formatPrice(double price) {
         try {
-            return EconomyUtils.format(price);
+            return priceText(price);
         } catch (RuntimeException ignored) {
             return String.valueOf(price);
         }
@@ -321,7 +326,7 @@ public final class CustomMenuGui extends DeclarativeGui {
             }
             String amount;
             try {
-                amount = EconomyUtils.format(price);
+                amount = priceText(price);
             } catch (RuntimeException failure) {
                 warn(failure, deposited ? messages.key("menu.log.refund_unformatted")
                         : messages.key("menu.log.refund_failed"), String.valueOf(price));

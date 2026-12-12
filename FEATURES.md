@@ -190,6 +190,11 @@ navigation it then refused (`UltiKits/UltiMenu#20`). The debounce is deliberatel
 rule and stays first: consuming it on a refused click is what keeps a refusal from being
 spammable.
 
+If the economy provider returns `null` for a formatted price, the deduction and insufficient
+balance notices and the offline refund log show the numeric amount (for example, `15.0`).
+Missing price text does not block command execution or a refund attempt. The economy
+provider can still refuse the deposit.
+
 If a player or console command throws on a paid click, UltiMenu stops the remaining commands
 and skips any sub-menu. It attempts one full refund even after partial delivery. **Actions that
 already ran are not undone.** The player sees whether the refund was confirmed. If the provider

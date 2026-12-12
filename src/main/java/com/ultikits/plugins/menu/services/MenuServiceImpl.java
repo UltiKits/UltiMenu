@@ -217,17 +217,11 @@ public class MenuServiceImpl implements MenuService {
         if (buttonsSection != null) {
             Map<String, ButtonDefinition> buttons = new HashMap<>();
             for (String buttonId : buttonsSection.getKeys(false)) {
-                ButtonDefinition button = parseButton(buttonsSection.getConfigurationSection(buttonId), buttonId, file.getName());
-                if (button == null) {
-                    continue;
+                ButtonDefinition button = parseButton(buttonsSection.getConfigurationSection(buttonId),
+                        buttonId, file.getName(), size);
+                if (button != null) {
+                    buttons.put(buttonId, button);
                 }
-                int position = button.getPosition();
-                if (position < 0 || position >= size) {
-                    logger.warn(serverText("menu.log.invalid_position", Arg.string("button", buttonId),
-                            Arg.string("file", file.getName()), Arg.number("position", position), Arg.number("max", size - 1)));
-                    continue;
-                }
-                buttons.put(buttonId, button);
             }
             menu.setButtons(buttons);
         } else {
@@ -270,10 +264,11 @@ public class MenuServiceImpl implements MenuService {
      * @param section the configuration section
      * @param buttonId the button ID
      * @param fileName the source file name (for logging)
+     * @param size the resolved menu size
      * @return parsed ButtonDefinition or null if invalid
      */
     @Nullable
-    private ButtonDefinition parseButton(ConfigurationSection section, String buttonId, String fileName) {
+    private ButtonDefinition parseButton(ConfigurationSection section, String buttonId, String fileName, int size) {
         if (section == null) {
             return null;
         }
@@ -292,10 +287,18 @@ public class MenuServiceImpl implements MenuService {
             return null;
         }
 
+        Object rawPosition = section.get("position", 0);
+        if (!(rawPosition instanceof Integer position) || position < 0 || position >= size) {
+            logger.warn(serverText("menu.log.invalid_position", Arg.string("button", buttonId),
+                    Arg.string("file", fileName), Arg.string("position", String.valueOf(rawPosition)),
+                    Arg.number("max", size - 1)));
+            return null;
+        }
+
         ButtonDefinition button = new ButtonDefinition();
         button.setId(buttonId);
         button.setItem(material);
-        button.setPosition(section.getInt("position", 0));
+        button.setPosition(position);
         button.setName(section.getString("name"));
         button.setLore(section.getStringList("lore"));
         button.setPlayerCommands(section.getStringList("player-commands"));

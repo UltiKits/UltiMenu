@@ -74,6 +74,27 @@ class MenuServiceImplTest {
     }
 
     @Test
+    void reloadRejectsPositionsBeforeIntegerConversion() throws IOException {
+        writeMenuYaml("shop.yml", """
+                title: Shop
+                size: 9
+                buttons:
+                  valid: {item: BOOK}
+                  quoted: {item: PAPER, position: "27"}
+                  fractional: {item: PAPER, position: -0.5}
+                  overflow: {item: PAPER, position: 4294967296}
+                """);
+        service.reload();
+        var buttons = service.getMenu("shop").getButtons();
+        assertThat(buttons).containsOnlyKeys("valid");
+        assertThat(buttons.get("valid").getPosition()).isZero();
+        assertThat(log.messages(Level.WARNING)).contains(
+                "Skipping button quoted in shop.yml with position 27 (expected an integer in 0-8)",
+                "Skipping button fractional in shop.yml with position -0.5 (expected an integer in 0-8)",
+                "Skipping button overflow in shop.yml with position 4294967296 (expected an integer in 0-8)");
+    }
+
+    @Test
     void reloadSkipsInvalidPositions() throws IOException {
         writeMenuYaml("shop.yml", """
                 title: Shop
@@ -87,8 +108,8 @@ class MenuServiceImplTest {
         service.reload();
         assertThat(service.getMenu("shop").getButtons()).containsOnlyKeys("first", "last");
         assertThat(log.messages(Level.WARNING)).contains(
-                "Skipping button low in shop.yml with position -1 outside 0-8",
-                "Skipping button high in shop.yml with position 9 outside 0-8");
+                "Skipping button low in shop.yml with position -1 (expected an integer in 0-8)",
+                "Skipping button high in shop.yml with position 9 (expected an integer in 0-8)");
     }
 
     // ==================== Loading Tests ====================

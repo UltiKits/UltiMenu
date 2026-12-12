@@ -35,6 +35,11 @@ import java.util.logging.Level;
 
 public final class MenuPaperProbe extends JavaPlugin {
     @Override
+    public void onEnable() {
+        getServer().getPluginManager().registerEvents(new MenuPaperProbeRefund(this), this);
+    }
+
+    @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
         try {
             sender.sendMessage(probe());

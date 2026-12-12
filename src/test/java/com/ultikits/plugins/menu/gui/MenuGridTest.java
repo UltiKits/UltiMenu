@@ -364,7 +364,7 @@ class MenuGridTest {
      * must therefore only hand the refund to the global scheduler, which deposits on its own tick.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"retired", "cancelled", "unload-before", "unload-after", "inline"})
+    @ValueSource(strings = {"retired", "cancelled", "unload-before", "unload-after", "inline", "during-removal"})
     void theRefundRunsAsAGlobalTaskNotInsideTheEndedTasksCallback(String ending, ServerMock server) {
         AtomicInteger executions = registerCounter(server);
         AtomicInteger balance = new AtomicInteger(100);
@@ -375,14 +375,13 @@ class MenuGridTest {
         button.setPrice(15);
         menu.getButtons().put("button", button);
         List<Runnable> global = new ArrayList<>();
+        var entity = new CompletableFuture<Void>();
         var completion = new CompletableFuture<Void>();
         if (ending.equals("inline")) {
             completion.cancel(false);
         }
         Scheduler clickScheduler = stub(scheduler,
-                task -> !ending.equals("cancelled")
-                        ? endedHandle(TaskState.RETIRED, new TaskRetiredException("fixture"))
-                        : endedHandle(TaskState.CANCELLED, new java.util.concurrent.CancellationException("fixture")),
+                task -> proxy(TaskHandle.class, null, (method, args) -> entity),
                 task -> {
                     global.add(task);
                     return proxy(TaskHandle.class, null, (method, args) -> completion);
@@ -397,8 +396,22 @@ class MenuGridTest {
             assertThat(withdrawals).hasValue(1);
             assertThat(deposits).hasValue(0);
             assertThat(balance).hasValue(85);
+            if (ending.equals("cancelled") || ending.equals("unload-before")) {
+                entity.cancel(false);
+            } else {
+                entity.completeExceptionally(new TaskRetiredException("fixture"));
+            }
             assertThat(global).hasSize(1);
-            if (ending.equals("inline")) {
+            if (ending.equals("during-removal")) {
+                // A second retirement callback unloads the module before player removal finishes.
+                completion.cancel(false);
+                assertThat(deposits).hasValue(0);
+                global.getFirst().run();
+            }
+            if (ending.equals("inline") || ending.equals("during-removal")) {
+                assertThat(deposits).hasValue(0);
+                assertThat(balance).hasValue(85);
+                assertThat(executions).hasValue(0);
                 assertThat(log.messages(Level.WARNING)).containsExactly("Manual refund required for " + player.getName()
                         + " (" + player.getUniqueId() + "), menu click-grid, amount 15.0. No deposit attempted.");
                 return;

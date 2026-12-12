@@ -210,7 +210,6 @@ public final class CustomMenuGui extends DeclarativeGui {
         private final AtomicBoolean refundRequested = new AtomicBoolean();
         private final AtomicBoolean depositClaimed = new AtomicBoolean();
         private final Thread serverThread = Thread.currentThread();
-        private volatile boolean inRetirement;
 
         private Charge(Player player, double price) {
             this.playerId = player.getUniqueId();
@@ -226,26 +225,25 @@ public final class CustomMenuGui extends DeclarativeGui {
             if (!(price > 0) || !refundRequested.compareAndSet(false, true)) {
                 return;
             }
-            inRetirement = retiring;
+            // Only the global tick establishes that player removal has finished. Cancellation
+            // can arrive from another retirement callback after this method returns.
             try {
-                scheduler.global().run(this::deposit).completion().whenComplete((ignored, failure) -> {
+                scheduler.global().run(() -> deposit(false)).completion().whenComplete((ignored, failure) -> {
                     if (taskCause(failure) instanceof CancellationException) {
-                        deposit();
+                        deposit(retiring);
                     }
                 });
             } catch (RejectedExecutionException unloaded) {
-                deposit();
-            } finally {
-                inRetirement = false;
+                deposit(retiring);
             }
         }
 
-        private void deposit() {
+        private void deposit(boolean removalUncertain) {
             // Claim before calling Vault. Even a throwing provider may already have credited the account.
             if (!depositClaimed.compareAndSet(false, true)) {
                 return;
             }
-            if (inRetirement || Thread.currentThread() != serverThread) {
+            if (removalUncertain || Thread.currentThread() != serverThread) {
                 logger.warn(text(messages.key("menu.log.refund_pending"), String.valueOf(price), null));
                 return;
             }

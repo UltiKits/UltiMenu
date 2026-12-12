@@ -389,6 +389,40 @@ class MenuGridTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void aMissingEconomyLeavesTheRefundUnattempted(String language, ServerMock server) {
+        MenuTestLog.language(language, language);
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        registerEconomy(server, balance);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        ButtonDefinition button = button(4, false);
+        button.setPrice(15);
+        menu.getButtons().put("button", button);
+
+        try (var log = new MenuTestLog()) {
+            screens.open(player, menu, service);
+            TestTime time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(1);
+            assertThat(balance).hasValue(85);
+            server.getServicesManager().unregister(Economy.class, economy);
+            economy = null;
+            player.disconnect();
+            time.advanceTicks(3);
+
+            assertThat(executions).hasValue(0);
+            assertThat(deposits).hasValue(0);
+            assertThat(balance).hasValue(85);
+            assertThat(log.messages(Level.WARNING)).containsExactly(language.equals("en")
+                    ? "No economy available. Refund of 15.0 to " + player.getName() + " (menu click-grid) was not attempted."
+                    : "经济系统不可用。未尝试向 " + player.getName() + " 退款 15.0（菜单 click-grid）。");
+        }
+    }
+
     @Test
     void aRefusedRefundIsLoggedAndNotRetried(ServerMock server) {
         AtomicInteger executions = registerCounter(server);

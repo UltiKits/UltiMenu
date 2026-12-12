@@ -302,6 +302,10 @@ public final class CustomMenuGui extends DeclarativeGui {
             }
             boolean deposited;
             try {
+                if (!EconomyUtils.isAvailable()) {
+                    logger.warn(text(messages.key("menu.log.refund_unavailable"), String.valueOf(price), null));
+                    return;
+                }
                 deposited = EconomyUtils.deposit(playerId, price);
             } catch (RuntimeException failure) {
                 warn(failure, messages.key("menu.log.refund_error"), String.valueOf(price));

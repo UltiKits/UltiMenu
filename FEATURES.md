@@ -211,7 +211,9 @@ withdrawal and no player or console commands, even if the button has a price and
 A button that keeps the menu open runs its commands on the player's next tick. If the player
 leaves first, the commands do not run. For a paid click, the module attempts a refund when
 safe and logs the outcome with the player, amount and menu (`UltiKits/UltiMenu#50`).
-If the provider refuses the deposit or the log requests a manual refund, reconcile the account.
+If no economy is available at refund time, the console identifies the player, amount and
+menu and reports that no refund was attempted. Reconcile the account in this case, on a
+refused deposit or when the log requests a manual refund.
 If the provider throws, check the balance before issuing any credit because the deposit may
 already have succeeded.
 

@@ -195,6 +195,33 @@ class MenuGridTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"\u00A0", "\u3000"})
+    void commandFailureLogOmitsUnicodeSeparatedArguments(String separator, ServerMock server) {
+        registerEconomy(server, new AtomicInteger(100));
+        var player = server.addPlayer();
+        var menu = menu();
+        var button = button(4, false);
+        button.setId("reward");
+        button.setPrice(15);
+        String label = "failmenu" + COMMAND_IDS.incrementAndGet();
+        String command = label + separator + "secret";
+        // MockBukkit splits only on ASCII spaces, so register the raw input to reach the throwing handler.
+        registerFailingCommand(server, command);
+        button.setConsoleCommands(List.of(command));
+        menu.getButtons().put("reward", button);
+
+        try (var log = new MenuTestLog()) {
+            screens.open(player, menu, service);
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(log.messages(Level.WARNING)).singleElement().asString()
+                    .contains(label).doesNotContain("secret");
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"true,false,false", "false,false,false", "true,true,false", "false,true,false", "true,false,true"})
     void paidCommandFailureRefundsOnce(boolean close, boolean partial, boolean refused, ServerMock server) {
         rejectDeposit = refused;
@@ -207,12 +234,7 @@ class MenuGridTest {
         button.setId("reward");
         button.setPrice(15);
         String label = "failmenu" + COMMAND_IDS.incrementAndGet();
-        assertThat(server.getCommandMap().register("menutest", new Command(label) {
-            @Override
-            public boolean execute(CommandSender sender, String command, String[] arguments) {
-                throw new IllegalStateException("secret");
-            }
-        })).isTrue();
+        registerFailingCommand(server, label);
         if (partial) {
             button.setConsoleCommands(List.of(label + " secret", counterLabel));
         } else {
@@ -921,6 +943,15 @@ class MenuGridTest {
             }
         };
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
+    }
+
+    private static void registerFailingCommand(ServerMock server, String label) {
+        assertThat(server.getCommandMap().register("menutest", new Command(label) {
+            @Override
+            public boolean execute(CommandSender sender, String command, String[] arguments) {
+                throw new IllegalStateException("secret");
+            }
+        })).isTrue();
     }
 
     private AtomicInteger registerCounter(ServerMock server) {

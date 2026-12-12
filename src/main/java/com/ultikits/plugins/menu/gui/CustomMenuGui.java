@@ -211,7 +211,8 @@ public final class CustomMenuGui extends DeclarativeGui {
                     throw failure;
                 }
                 // Bukkit exceptions can include the entire command, including private arguments.
-                charge.commandFailed(command.stripLeading().split("\\s+", 2)[0]);
+                String normalized = command.replaceAll("[\\p{javaWhitespace}\\p{Zs}]+", " ").trim();
+                charge.commandFailed(normalized.split(" ", 2)[0]);
                 return false;
             }
         }

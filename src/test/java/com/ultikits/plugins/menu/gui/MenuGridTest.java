@@ -364,7 +364,7 @@ class MenuGridTest {
      * must therefore only hand the refund to the global scheduler, which deposits on its own tick.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"retired", "cancelled"})
+    @ValueSource(strings = {"retired", "cancelled", "unload-before", "unload-after", "inline"})
     void theRefundRunsAsAGlobalTaskNotInsideTheEndedTasksCallback(String ending, ServerMock server) {
         AtomicInteger executions = registerCounter(server);
         AtomicInteger balance = new AtomicInteger(100);
@@ -375,13 +375,17 @@ class MenuGridTest {
         button.setPrice(15);
         menu.getButtons().put("button", button);
         List<Runnable> global = new ArrayList<>();
+        var completion = new CompletableFuture<Void>();
+        if (ending.equals("inline")) {
+            completion.cancel(false);
+        }
         Scheduler clickScheduler = stub(scheduler,
-                task -> ending.equals("retired")
+                task -> !ending.equals("cancelled")
                         ? endedHandle(TaskState.RETIRED, new TaskRetiredException("fixture"))
                         : endedHandle(TaskState.CANCELLED, new java.util.concurrent.CancellationException("fixture")),
                 task -> {
                     global.add(task);
-                    return scheduler.global().run(() -> { });
+                    return proxy(TaskHandle.class, null, (method, args) -> completion);
                 });
 
         try (var log = new MenuTestLog()) {
@@ -393,10 +397,25 @@ class MenuGridTest {
             assertThat(withdrawals).hasValue(1);
             assertThat(deposits).hasValue(0);
             assertThat(balance).hasValue(85);
-            assertThat(log.messages(Level.WARNING)).isEmpty();
             assertThat(global).hasSize(1);
+            if (ending.equals("inline")) {
+                assertThat(log.messages(Level.WARNING)).containsExactly("Manual refund required for " + player.getName()
+                        + " (" + player.getUniqueId() + "), menu click-grid, amount 15.0. No deposit attempted.");
+                return;
+            }
+            assertThat(log.messages(Level.WARNING)).isEmpty();
 
+            if (ending.equals("unload-before")) {
+                completion.cancel(false);
+                assertThat(deposits).hasValue(1);
+            }
+            // Even a late invocation racing cancellation must not deposit twice.
             global.getFirst().run();
+            if (ending.equals("unload-after")) {
+                completion.cancel(false);
+            } else {
+                completion.complete(null);
+            }
             assertThat(executions).hasValue(0);
             assertThat(deposits).hasValue(1);
             assertThat(balance).hasValue(100);

@@ -41,3 +41,7 @@ menu.log.refund_offline: "已向 <player> 退还 <price>：玩家在菜单 <menu
 menu.log.refund_failed: "无法向 <player> 退还 <price>（经济系统拒绝入账）：玩家在菜单 <menu> 的按钮命令执行前离开了。"
 menu.log.refund_error: "无法向 <player> 退还 <price>（菜单 <menu>）：经济系统出错 <error>，不会重试。"
 menu.log.refund_unformatted: "已向 <player> 退还 <price>（菜单 <menu>），但经济系统无法格式化金额：<error>。"
+menu.economy.command_failed: "<red>菜单命令执行失败，已退还费用。"
+menu.economy.refund_failed: "<red>菜单命令执行失败，无法确认退款，请联系管理员。"
+menu.log.command_refunded: "玩家 <player> 在菜单 <menu> 的按钮 <button> 执行命令 <command> 失败，已退还 <price>。"
+menu.log.command_refund_failed: "玩家 <player> 在菜单 <menu> 的按钮 <button> 执行命令 <command> 失败，无法确认退款 <price>。"

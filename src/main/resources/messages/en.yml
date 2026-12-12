@@ -41,3 +41,7 @@ menu.log.refund_offline: "Refunded <price> to <player>: they left before the com
 menu.log.refund_failed: "Could not refund <price> to <player> (the economy refused the deposit): they left before the commands of a button in menu <menu> could run."
 menu.log.refund_error: "Could not refund <price> to <player> (menu <menu>): the economy failed with <error>. Not retried."
 menu.log.refund_unformatted: "Refunded <price> to <player> (menu <menu>); the economy could not format the amount: <error>."
+menu.economy.command_failed: "<red>A menu command failed. Your payment was refunded."
+menu.economy.refund_failed: "<red>A menu command failed. Refund unconfirmed. Please contact an administrator."
+menu.log.command_refunded: "Command <command> failed for <player> in menu <menu>, button <button>. Refunded <price>."
+menu.log.command_refund_failed: "Command <command> failed for <player> in menu <menu>, button <button>. Could not confirm refund of <price>."

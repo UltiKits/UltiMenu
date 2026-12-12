@@ -194,6 +194,55 @@ class MenuGridTest {
         assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(view.getTopInventory());
     }
 
+    @ParameterizedTest
+    @CsvSource({"true,false,false", "false,false,false", "true,true,false", "false,true,false", "true,false,true"})
+    void paidCommandFailureRefundsOnce(boolean close, boolean partial, boolean refused, ServerMock server) {
+        rejectDeposit = refused;
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(100);
+        var withdrawals = registerEconomy(server, balance);
+        var player = server.addPlayer();
+        var menu = menu();
+        var button = button(4, close);
+        button.setId("reward");
+        button.setPrice(15);
+        String label = "failmenu" + COMMAND_IDS.incrementAndGet();
+        assertThat(server.getCommandMap().register("menutest", new Command(label) {
+            @Override
+            public boolean execute(CommandSender sender, String command, String[] arguments) {
+                throw new IllegalStateException("secret");
+            }
+        })).isTrue();
+        if (partial) {
+            button.setConsoleCommands(List.of(label + " secret", counterLabel));
+        } else {
+            button.setPlayerCommands(List.of(label + " secret", counterLabel));
+        }
+        menu.getButtons().put("reward", button);
+
+        try (var log = new MenuTestLog()) {
+            var session = screens.open(player, menu, service);
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(withdrawals).hasValue(1);
+            assertThat(deposits).hasValue(1);
+            assertThat(balance).hasValue(refused ? 85 : 100);
+            assertThat(executions).hasValue(partial ? 1 : 0);
+            assertThat(session.isOpen()).isEqualTo(!close);
+            var assertions = new MessageAssertions(messages);
+            assertions.assertMessage(player, messages.key("menu.economy.charged"), Arg.string("price", "15.0"));
+            assertions.assertMessage(player, messages.key(refused ? "menu.economy.refund_failed"
+                    : "menu.economy.command_failed"));
+            assertThat(player.nextComponentMessage()).isNull();
+            assertThat(log.messages(Level.WARNING)).anySatisfy(line ->
+                    assertThat(line).contains("click-grid", "reward", player.getName(), label));
+            assertThat(log.messages(Level.WARNING)).allSatisfy(line ->
+                    assertThat(line).doesNotContain("secret", "they left"));
+        }
+    }
+
     @Test
     void aPaidButtonThatStaysOpenChargesOnceAndRunsItsCommandsOnce(ServerMock server) {
         AtomicInteger executions = registerCounter(server);

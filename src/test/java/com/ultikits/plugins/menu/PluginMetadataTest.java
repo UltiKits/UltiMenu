@@ -116,6 +116,13 @@ class PluginMetadataTest {
     }
 
     @Test
+    void readmeDocumentsBasePermissionDefault() throws IOException {
+        String readme = read(projectFile("README.md"));
+        assertThat(readme.lines().filter(line -> line.startsWith("| `ultikits.menu.use` |")))
+                .singleElement().asString().endsWith("| OP |");
+    }
+
+    @Test
     @DisplayName("the README's badge and every framework minimum in its prose name UltiTools 7.1")
     void readmeNamesTheDeclaredFloor() throws Exception {
         String text = read(projectFile("README.md"));

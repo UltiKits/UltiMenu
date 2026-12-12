@@ -283,6 +283,18 @@ class MenuGridTest {
     }
 
     @Test
+    void invalidSlotsDoNotHideValidButtons(ServerMock server) {
+        var player = server.addPlayer();
+        var menu = menu();
+        menu.getButtons().put("low", button(-1, false));
+        menu.getButtons().put("valid", button(4, false));
+        menu.getButtons().put("high", button(menu.getSize(), false));
+        screens.open(player, menu, service);
+        new TestTime(server).advanceTicks(1);
+        assertThat(player.getOpenInventory().getTopInventory().getItem(4).getType()).isEqualTo(Material.DIAMOND);
+    }
+
+    @Test
     void aPaidButtonThatStaysOpenChargesOnceAndRunsItsCommandsOnce(ServerMock server) {
         AtomicInteger executions = registerCounter(server);
         AtomicInteger balance = new AtomicInteger(100);
@@ -440,7 +452,7 @@ class MenuGridTest {
      * must therefore only hand the refund to the global scheduler, which deposits on its own tick.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"retired", "cancelled"})
+    @ValueSource(strings = {"retired", "cancelled", "unload-before", "unload-after", "inline", "during-removal"})
     void theRefundRunsAsAGlobalTaskNotInsideTheEndedTasksCallback(String ending, ServerMock server) {
         AtomicInteger executions = registerCounter(server);
         AtomicInteger balance = new AtomicInteger(100);
@@ -451,13 +463,16 @@ class MenuGridTest {
         button.setPrice(15);
         menu.getButtons().put("button", button);
         List<Runnable> global = new ArrayList<>();
+        var entity = new CompletableFuture<Void>();
+        var completion = new CompletableFuture<Void>();
+        if (ending.equals("inline")) {
+            completion.cancel(false);
+        }
         Scheduler clickScheduler = stub(scheduler,
-                task -> ending.equals("retired")
-                        ? endedHandle(TaskState.RETIRED, new TaskRetiredException("fixture"))
-                        : endedHandle(TaskState.CANCELLED, new java.util.concurrent.CancellationException("fixture")),
+                task -> proxy(TaskHandle.class, null, (method, args) -> entity),
                 task -> {
                     global.add(task);
-                    return scheduler.global().run(() -> { });
+                    return proxy(TaskHandle.class, null, (method, args) -> completion);
                 });
 
         try (var log = new MenuTestLog()) {
@@ -469,10 +484,39 @@ class MenuGridTest {
             assertThat(withdrawals).hasValue(1);
             assertThat(deposits).hasValue(0);
             assertThat(balance).hasValue(85);
-            assertThat(log.messages(Level.WARNING)).isEmpty();
+            if (ending.equals("cancelled") || ending.equals("unload-before")) {
+                entity.cancel(false);
+            } else {
+                entity.completeExceptionally(new TaskRetiredException("fixture"));
+            }
             assertThat(global).hasSize(1);
+            if (ending.equals("during-removal")) {
+                // A second retirement callback unloads the module before player removal finishes.
+                completion.cancel(false);
+                assertThat(deposits).hasValue(0);
+                global.getFirst().run();
+            }
+            if (ending.equals("inline") || ending.equals("during-removal")) {
+                assertThat(deposits).hasValue(0);
+                assertThat(balance).hasValue(85);
+                assertThat(executions).hasValue(0);
+                assertThat(log.messages(Level.WARNING)).containsExactly("Manual refund required for " + player.getName()
+                        + " (" + player.getUniqueId() + "), menu click-grid, amount 15.0. No deposit attempted.");
+                return;
+            }
+            assertThat(log.messages(Level.WARNING)).isEmpty();
 
+            if (ending.equals("unload-before")) {
+                completion.cancel(false);
+                assertThat(deposits).hasValue(1);
+            }
+            // Even a late invocation racing cancellation must not deposit twice.
             global.getFirst().run();
+            if (ending.equals("unload-after")) {
+                completion.cancel(false);
+            } else {
+                completion.complete(null);
+            }
             assertThat(executions).hasValue(0);
             assertThat(deposits).hasValue(1);
             assertThat(balance).hasValue(100);
@@ -481,22 +525,24 @@ class MenuGridTest {
         }
     }
 
-    /**
-     * When the module is unloaded first, its scheduler refuses new tasks; that cancellation does not come from
-     * an entity's removal, so the refund is made at once rather than lost.
-     */
-    @Test
-    void aCancellationAfterTheSchedulerIsGoneRefundsAtOnce(ServerMock server) {
+    @ParameterizedTest
+    @ValueSource(strings = {"rejected", "cancelled"})
+    void aSchedulerRejectionOrCancellationDuringUnloadRefundsAtOnce(String outcome, ServerMock server) {
         AtomicInteger executions = registerCounter(server);
         AtomicInteger balance = new AtomicInteger(100);
-        registerEconomy(server, balance);
+        var withdrawals = registerEconomy(server, balance);
         PlayerMock player = server.addPlayer();
         MenuDefinition menu = menu();
         ButtonDefinition button = button(4, false);
         button.setPrice(15);
         menu.getButtons().put("button", button);
         Scheduler clickScheduler = stub(scheduler,
-                task -> endedHandle(TaskState.CANCELLED, new java.util.concurrent.CancellationException("unloaded")),
+                task -> {
+                    if (outcome.equals("rejected")) {
+                        throw new java.util.concurrent.RejectedExecutionException("owner unloaded");
+                    }
+                    return endedHandle(TaskState.CANCELLED, new java.util.concurrent.CancellationException("unloaded"));
+                },
                 task -> {
                     throw new java.util.concurrent.RejectedExecutionException("owner unloaded");
                 });
@@ -509,6 +555,7 @@ class MenuGridTest {
             time.advanceTicks(1);
 
             assertThat(executions).hasValue(0);
+            assertThat(withdrawals).hasValue(1);
             assertThat(deposits).hasValue(1);
             assertThat(balance).hasValue(100);
             assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()

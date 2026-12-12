@@ -183,13 +183,24 @@ player commands → console commands → open the sub-menu if requested. Two dis
 checks appear in that list: the BUTTON's own `permission` key, which gates clicking the button,
 and `MenuAccess#allowOpen` against the menu being ENTERED, which gates the navigation. **Every
 refusal precedes every irreversible effect**, which is why the sub-menu is resolved and judged
-before the charge rather than at the point it is opened: `EconomyUtils.withdraw`, the player
-commands and the console commands cannot be undone, and each of the three refusals — button
+before the charge. Commands can have irreversible effects, and each of the three refusals — button
 permission, sub-menu not found, sub-menu not permitted — is decided from state the click does not
 change. Before this was corrected, a button with a `price` and an `open-menu` charged for a
 navigation it then refused (`UltiKits/UltiMenu#20`). The debounce is deliberately outside that
 rule and stays first: consuming it on a refused click is what keeps a refusal from being
 spammable.
+
+If the economy provider returns `null` for a formatted price, the deduction and insufficient
+balance notices and the offline refund log show the numeric amount (for example, `15.0`).
+Missing price text does not block command execution or a refund attempt. The economy
+provider can still refuse the deposit.
+
+If a player or console command throws on a paid click, UltiMenu stops the remaining commands
+and skips any sub-menu. It attempts one full refund even after partial delivery. **Actions that
+already ran are not undone.** The player sees whether the refund was confirmed. If the provider
+refuses the deposit or throws, the player is asked to contact an administrator. Check the balance
+before making a manual adjustment. The warning identifies the menu, button, player and command
+label without command arguments. Both `close-on-click` settings use this policy (#58).
 
 If unload rejects the command task for a button that keeps the menu open, no commands run.
 The module attempts to refund the price once, immediately if the global scheduler also
@@ -202,16 +213,20 @@ are not subject to that extra filter, but all button actions still share `click_
 the icons are copies, not items players can take. The framework queues button actions until
 the next UI tick. Closing the menu before an action starts discards it entirely: no Vault
 withdrawal and no player or console commands, even if the button has a price and commands.
+If the Vault provider throws while formatting a price, the deduction or insufficient-balance
+notice shows the plain number. A paid click still proceeds to command delivery or refund.
 A button that keeps the menu open runs its commands on the player's next tick. If the player
 leaves first, the commands do not run. For a paid click, the module attempts a refund when
 safe and logs the outcome with the player, amount and menu (`UltiKits/UltiMenu#50`).
-If the provider refuses the deposit or the log requests a manual refund, reconcile the account.
+If no economy is available at refund time, the console identifies the player, amount and
+menu and reports that no refund was attempted. Reconcile the account in this case, on a
+refused deposit or when the log requests a manual refund.
 If the provider throws, check the balance before issuing any credit because the deposit may
 already have succeeded.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultimenu.menu.button-click | Handle a click on a placed button: a per-GUI-instance click debounce (`click_cooldown_ms`, shared across every button in that open inventory, not per-button), a button-level permission check, then — for a button that sets `open-menu` — resolution of the target menu and the access check on it, and only then a Vault economy charge if `price` > 0, followed by the button's configured player commands (as the clicking player) and console commands (as console), with `{player}` substituted first, in the order listed. If a player task retires, only the next global tick can safely issue the refund. If unload prevents that tick or the fallback runs off the server thread, the log gives the account and amount for manual recovery. When the provider formats the amount normally, the refund and refusal logs say the commands did not run. If formatting fails after a successful deposit, the log reports the refund and the formatting error. Commands run outside the inventory-click event and after the menu has closed when this button closes it. The sub-menu step sits where it does deliberately: a charge and a command dispatch cannot be undone, so every refusal is decided before them (see this section's preamble) | gui | click a placed button inside an open custom menu | n/a | n/a | player | brief | CustomMenuGui#handleButtonClick |
+| ultimenu.menu.button-click | Handle a click on a placed button: a per-GUI-instance click debounce (`click_cooldown_ms`, shared across every button in that open inventory, not per-button), a button-level permission check, then — for a button that sets `open-menu` — resolution of the target menu and the access check on it, and only then a Vault economy charge if `price` > 0, followed by the button's configured player commands (as the clicking player) and console commands (as console), with `{player}` substituted first, in the order listed. If a player task retires, only the next global tick can safely issue the refund. If unload prevents that tick or the fallback runs off the server thread, the log gives the account and amount for manual recovery. For a refund of skipped commands, the success and refusal logs say the commands did not run when the provider formats the amount normally. If formatting fails after a successful deposit, the log reports the refund and the formatting error. Commands run outside the inventory-click event and after the menu has closed when this button closes it. The sub-menu step sits where it does deliberately: every access refusal is decided before charging or dispatching commands (see this section's preamble) | gui | click a placed button inside an open custom menu | n/a | n/a | player | brief | CustomMenuGui#handleButtonClick |
 | ultimenu.menu.render | Show the menu's configured buttons in their declared slots, with `{player}`, optional PlaceholderAPI expansion, `&` color codes and legacy italics in names and lore, and custom model data when set. Without PlaceholderAPI, `%...%` tokens remain literal. Permissions are checked by the opening route before the screen is built | gui | open any menu (`/menu <name>`, `/menu open <name>`, or a bound item) | n/a | n/a | player | brief | MenuScreens#open, CustomMenuGui#build |
 | ultimenu.menu.submenu-open | `open-menu` closes the parent and opens the named menu after the button's configured commands. Navigation always closes the parent, regardless of the button's `close-on-click`. Like command and bound-item opening, it checks `ultikits.menu.use` and the destination's own `permission`, never the parent's. A missing or forbidden destination leaves the parent open and triggers neither charging nor commands | gui | click a button configured with `open-menu` | ultikits.menu.use (+ the sub-menu's `permission` when set) | n/a | player | detailed | CustomMenuGui#handleButtonClick |
 

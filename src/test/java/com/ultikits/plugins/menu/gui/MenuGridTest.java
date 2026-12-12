@@ -103,6 +103,7 @@ class MenuGridTest {
     private final AtomicInteger deposits = new AtomicInteger();
     private boolean rejectDeposit;
     private RuntimeException depositFailure;
+    private boolean nullPriceText;
     private RuntimeException formatFailure;
 
     @ConfigureTestBeans
@@ -116,6 +117,7 @@ class MenuGridTest {
         deposits.set(0);
         rejectDeposit = false;
         depositFailure = null;
+        nullPriceText = false;
         formatFailure = null;
         ((MenuFixtures) service).menus = Map.of();
     }
@@ -194,6 +196,94 @@ class MenuGridTest {
         assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(view.getTopInventory());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"\u00A0", "\u3000"})
+    void commandFailureLogOmitsUnicodeSeparatedArguments(String separator, ServerMock server) {
+        registerEconomy(server, new AtomicInteger(100));
+        var player = server.addPlayer();
+        var menu = menu();
+        var button = button(4, false);
+        button.setId("reward");
+        button.setPrice(15);
+        String label = "failmenu" + COMMAND_IDS.incrementAndGet();
+        String command = label + separator + "secret";
+        // MockBukkit splits only on ASCII spaces, so register the raw input to reach the throwing handler.
+        registerFailingCommand(server, command);
+        button.setConsoleCommands(List.of(command));
+        menu.getButtons().put("reward", button);
+
+        try (var log = new MenuTestLog()) {
+            screens.open(player, menu, service);
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(log.messages(Level.WARNING)).singleElement().asString()
+                    .contains(label).doesNotContain("secret");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,false,normal", "false,false,normal", "true,true,normal", "false,true,normal",
+            "true,false,refused", "true,false,throws", "true,false,submenu"})
+    void paidCommandFailureRefundsOnce(boolean close, boolean partial, String scenario, ServerMock server) {
+        rejectDeposit = scenario.equals("refused");
+        if (scenario.equals("throws")) {
+            depositFailure = new IllegalStateException("fixture economy failure");
+        }
+        boolean unconfirmed = rejectDeposit || depositFailure != null;
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(100);
+        var withdrawals = registerEconomy(server, balance);
+        var player = server.addPlayer();
+        var menu = menu();
+        var button = button(4, close);
+        button.setId("reward");
+        button.setPrice(15);
+        String label = "failmenu" + COMMAND_IDS.incrementAndGet();
+        registerFailingCommand(server, label);
+        if (scenario.equals("submenu")) {
+            var child = menu();
+            child.setFileName("child");
+            child.setTitle("Child");
+            ((MenuFixtures) service).menus = Map.of("child", child);
+            player.addAttachment(server.getPluginManager().getPlugin("UltiTools"))
+                    .setPermission(MenuAccess.BASE_PERMISSION, true);
+            button.setOpenMenu("child");
+        }
+        if (partial) {
+            button.setConsoleCommands(List.of(label + " secret", counterLabel));
+        } else {
+            button.setPlayerCommands(List.of(label + " secret", counterLabel));
+        }
+        menu.getButtons().put("reward", button);
+
+        try (var log = new MenuTestLog()) {
+            var session = screens.open(player, menu, service);
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(withdrawals).hasValue(1);
+            assertThat(deposits).hasValue(1);
+            assertThat(balance).hasValue(unconfirmed ? 85 : 100);
+            assertThat(executions).hasValue(partial ? 1 : 0);
+            assertThat(session.isOpen()).isEqualTo(!close);
+            if (scenario.equals("submenu")) {
+                assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isNotEqualTo("Child");
+            }
+            var assertions = new MessageAssertions(messages);
+            assertions.assertMessage(player, messages.key("menu.economy.charged"), Arg.string("price", "15.0"));
+            assertions.assertMessage(player, messages.key(unconfirmed ? "menu.economy.refund_failed"
+                    : "menu.economy.command_failed"));
+            assertThat(player.nextComponentMessage()).isNull();
+            assertThat(log.messages(Level.WARNING)).anySatisfy(line ->
+                    assertThat(line).contains("click-grid", "reward", player.getName(), label));
+            assertThat(log.messages(Level.WARNING)).allSatisfy(line ->
+                    assertThat(line).doesNotContain("secret", "they left"));
+        }
+    }
+
     @Test
     void invalidSlotsDoNotHideValidButtons(ServerMock server) {
         var player = server.addPlayer();
@@ -204,6 +294,32 @@ class MenuGridTest {
         screens.open(player, menu, service);
         new TestTime(server).advanceTicks(1);
         assertThat(player.getOpenInventory().getTopInventory().getItem(4).getType()).isEqualTo(Material.DIAMOND);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"100,menu.economy.charged,1", "14,menu.economy.insufficient,0"})
+    void formatFailureDoesNotChangeTheClickOutcome(int initialBalance, String notice, int purchases, ServerMock server) {
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(initialBalance);
+        var withdrawals = registerEconomy(server, balance);
+        formatFailure = new IllegalStateException("Cannot format price");
+        var player = server.addPlayer();
+        var menu = menu();
+        var paid = button(4, false);
+        paid.setPrice(15);
+        menu.getButtons().put("paid", paid);
+        screens.open(player, menu, service);
+        var time = new TestTime(server);
+        time.advanceTicks(1);
+
+        click(server, player, 4, ClickType.RIGHT);
+        time.advanceTicks(3);
+
+        assertThat(withdrawals).hasValue(purchases);
+        assertThat(executions).hasValue(purchases);
+        assertThat(deposits).hasValue(0);
+        assertThat(balance).hasValue(initialBalance - 15 * purchases);
+        new MessageAssertions(messages).assertMessage(player, messages.key(notice), Arg.string("price", "15.0"));
     }
 
     @Test
@@ -247,6 +363,15 @@ class MenuGridTest {
     @ParameterizedTest
     @ValueSource(strings = {"disconnect", "retired", "cancelled", "offline-run"})
     void aPlayerWhoLeavesBeforeTheQueuedCommandsGetsTheChargeRefunded(String race, ServerMock server) {
+        assertQueuedRefund(race, server, false);
+    }
+
+    @Test
+    void nullPriceTextUsesTheNumericPriceInTheRefundLog(ServerMock server) {
+        assertQueuedRefund("disconnect", server, true);
+    }
+
+    private void assertQueuedRefund(String race, ServerMock server, boolean nullOnRefund) {
         AtomicInteger executions = registerCounter(server);
         AtomicInteger balance = new AtomicInteger(100);
         AtomicInteger withdrawals = registerEconomy(server, balance);
@@ -284,6 +409,7 @@ class MenuGridTest {
             assertThat(deposits).hasValue(0);
             assertThat(balance).hasValue(85);
             assertThat(executions).hasValue(0);
+            nullPriceText = nullOnRefund;
             assertThat(held).hasSize(race.equals("disconnect") ? 0 : 1);
             player.disconnect();
             assertThat(player.isOnline()).isFalse();
@@ -298,6 +424,40 @@ class MenuGridTest {
             assertThat(balance).hasValue(100);
             assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()
                     + ": the button commands in menu click-grid did not run.");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void aMissingEconomyLeavesTheRefundUnattempted(String language, ServerMock server) {
+        MenuTestLog.language(language, language);
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        registerEconomy(server, balance);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        ButtonDefinition button = button(4, false);
+        button.setPrice(15);
+        menu.getButtons().put("button", button);
+
+        try (var log = new MenuTestLog()) {
+            screens.open(player, menu, service);
+            TestTime time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(1);
+            assertThat(balance).hasValue(85);
+            server.getServicesManager().unregister(Economy.class, economy);
+            economy = null;
+            player.disconnect();
+            time.advanceTicks(3);
+
+            assertThat(executions).hasValue(0);
+            assertThat(deposits).hasValue(0);
+            assertThat(balance).hasValue(85);
+            assertThat(log.messages(Level.WARNING)).containsExactly(language.equals("en")
+                    ? "No economy available. Refund of 15.0 to " + player.getName() + " (menu click-grid) was not attempted."
+                    : "经济系统不可用。未尝试向 " + player.getName() + " 退款 15.0（菜单 click-grid）。");
         }
     }
 
@@ -473,6 +633,32 @@ class MenuGridTest {
             assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()
                     + ": the button commands in menu click-grid did not run.");
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"100,menu.economy.charged,1", "14,menu.economy.insufficient,0"})
+    void nullPriceTextUsesTheNumericPrice(int funds, String notice, int purchases, ServerMock server) {
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(funds);
+        var withdrawals = registerEconomy(server, balance);
+        nullPriceText = true;
+        var player = server.addPlayer();
+        var menu = menu();
+        var button = button(4, false);
+        button.setPrice(15);
+        menu.getButtons().put("paid", button);
+        screens.open(player, menu, service);
+        var time = new TestTime(server);
+        time.advanceTicks(1);
+
+        click(server, player, 4, ClickType.RIGHT);
+        time.advanceTicks(3);
+
+        assertThat(withdrawals).hasValue(purchases);
+        assertThat(executions).hasValue(purchases);
+        assertThat(deposits).hasValue(0);
+        assertThat(balance).hasValue(funds - 15 * purchases);
+        new MessageAssertions(messages).assertMessage(player, messages.key(notice), Arg.string("price", "15.0"));
     }
 
     /** Review of #51: a provider that throws while depositing or formatting still leaves exactly one warning. */
@@ -856,7 +1042,7 @@ class MenuGridTest {
                         if (formatFailure != null) {
                             throw formatFailure;
                         }
-                        yield arguments[0].toString();
+                        yield nullPriceText ? null : arguments[0].toString();
                     }
                     case "getName" -> "Menu test economy";
                     default -> throw new UnsupportedOperationException(method.getName());
@@ -919,6 +1105,15 @@ class MenuGridTest {
             }
         };
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
+    }
+
+    private static void registerFailingCommand(ServerMock server, String label) {
+        assertThat(server.getCommandMap().register("menutest", new Command(label) {
+            @Override
+            public boolean execute(CommandSender sender, String command, String[] arguments) {
+                throw new IllegalStateException("secret");
+            }
+        })).isTrue();
     }
 
     private AtomicInteger registerCounter(ServerMock server) {

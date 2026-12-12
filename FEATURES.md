@@ -191,6 +191,10 @@ navigation it then refused (`UltiKits/UltiMenu#20`). The debounce is deliberatel
 rule and stays first: consuming it on a refused click is what keeps a refusal from being
 spammable.
 
+If unload rejects the command task for a button that keeps the menu open, no commands run.
+The module attempts to refund the price once, immediately if the global scheduler also
+rejects the refund task (UltiKits/UltiMenu#63).
+
 On UltiTools 7.1 the framework also suppresses a second left click on the same occupied
 slot within 250 ms and does not dispatch double-click events on menu icons. Right clicks
 are not subject to that extra filter, but all button actions still share `click_cooldown_ms`

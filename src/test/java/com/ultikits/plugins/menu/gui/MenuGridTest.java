@@ -393,22 +393,24 @@ class MenuGridTest {
         }
     }
 
-    /**
-     * When the module is unloaded first, its scheduler refuses new tasks; that cancellation does not come from
-     * an entity's removal, so the refund is made at once rather than lost.
-     */
-    @Test
-    void aCancellationAfterTheSchedulerIsGoneRefundsAtOnce(ServerMock server) {
+    @ParameterizedTest
+    @ValueSource(strings = {"rejected", "cancelled"})
+    void aSchedulerRejectionOrCancellationDuringUnloadRefundsAtOnce(String outcome, ServerMock server) {
         AtomicInteger executions = registerCounter(server);
         AtomicInteger balance = new AtomicInteger(100);
-        registerEconomy(server, balance);
+        var withdrawals = registerEconomy(server, balance);
         PlayerMock player = server.addPlayer();
         MenuDefinition menu = menu();
         ButtonDefinition button = button(4, false);
         button.setPrice(15);
         menu.getButtons().put("button", button);
         Scheduler clickScheduler = stub(scheduler,
-                task -> endedHandle(TaskState.CANCELLED, new java.util.concurrent.CancellationException("unloaded")),
+                task -> {
+                    if (outcome.equals("rejected")) {
+                        throw new java.util.concurrent.RejectedExecutionException("owner unloaded");
+                    }
+                    return endedHandle(TaskState.CANCELLED, new java.util.concurrent.CancellationException("unloaded"));
+                },
                 task -> {
                     throw new java.util.concurrent.RejectedExecutionException("owner unloaded");
                 });
@@ -421,6 +423,7 @@ class MenuGridTest {
             time.advanceTicks(1);
 
             assertThat(executions).hasValue(0);
+            assertThat(withdrawals).hasValue(1);
             assertThat(deposits).hasValue(1);
             assertThat(balance).hasValue(100);
             assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()

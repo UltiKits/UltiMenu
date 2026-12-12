@@ -31,7 +31,9 @@ import org.bukkit.entity.Player;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -146,7 +148,7 @@ public final class CustomMenuGui extends DeclarativeGui {
             // Commands run on the player's next tick, outside the click event. If that task never runs
             // (the player left and the entity task was retired, or this module was unloaded first), the
             // player has paid for nothing: give the price back (UltiKits/UltiMenu#50).
-            scheduler.entity(player).run(() -> dispatch(playerCommands, consoleCommands, nextMenu, charge))
+            submitCommands(player, () -> dispatch(playerCommands, consoleCommands, nextMenu, charge))
                     .completion().whenComplete((ignored, failure) -> {
                         if (neverRan(failure)) {
                             charge.refund();
@@ -159,6 +161,17 @@ public final class CustomMenuGui extends DeclarativeGui {
         Throwable cause = failure instanceof CompletionException && failure.getCause() != null
                 ? failure.getCause() : failure;
         return cause instanceof TaskRetiredException || cause instanceof CancellationException;
+    }
+
+    private record CommandSubmission(CompletionStage<Void> completion) {}
+
+    private CommandSubmission submitCommands(Player player, Runnable commands) {
+        try {
+            return new CommandSubmission(scheduler.entity(player).run(commands).completion());
+        } catch (RejectedExecutionException unloaded) {
+            // No handle was returned. Treat this like cancellation before the first command tick.
+            return new CommandSubmission(CompletableFuture.failedStage(new CancellationException(unloaded.getMessage())));
+        }
     }
 
     private boolean charge(Player player, double price) {

@@ -222,9 +222,14 @@ class MenuGridTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"true,false,false", "false,false,false", "true,true,false", "false,true,false", "true,false,true"})
-    void paidCommandFailureRefundsOnce(boolean close, boolean partial, boolean refused, ServerMock server) {
-        rejectDeposit = refused;
+    @CsvSource({"true,false,normal", "false,false,normal", "true,true,normal", "false,true,normal",
+            "true,false,refused", "true,false,throws", "true,false,submenu"})
+    void paidCommandFailureRefundsOnce(boolean close, boolean partial, String scenario, ServerMock server) {
+        rejectDeposit = scenario.equals("refused");
+        if (scenario.equals("throws")) {
+            depositFailure = new IllegalStateException("fixture economy failure");
+        }
+        boolean unconfirmed = rejectDeposit || depositFailure != null;
         var executions = registerCounter(server);
         var balance = new AtomicInteger(100);
         var withdrawals = registerEconomy(server, balance);
@@ -235,6 +240,15 @@ class MenuGridTest {
         button.setPrice(15);
         String label = "failmenu" + COMMAND_IDS.incrementAndGet();
         registerFailingCommand(server, label);
+        if (scenario.equals("submenu")) {
+            var child = menu();
+            child.setFileName("child");
+            child.setTitle("Child");
+            ((MenuFixtures) service).menus = Map.of("child", child);
+            player.addAttachment(server.getPluginManager().getPlugin("UltiTools"))
+                    .setPermission(MenuAccess.BASE_PERMISSION, true);
+            button.setOpenMenu("child");
+        }
         if (partial) {
             button.setConsoleCommands(List.of(label + " secret", counterLabel));
         } else {
@@ -250,12 +264,15 @@ class MenuGridTest {
             time.advanceTicks(5);
             assertThat(withdrawals).hasValue(1);
             assertThat(deposits).hasValue(1);
-            assertThat(balance).hasValue(refused ? 85 : 100);
+            assertThat(balance).hasValue(unconfirmed ? 85 : 100);
             assertThat(executions).hasValue(partial ? 1 : 0);
             assertThat(session.isOpen()).isEqualTo(!close);
+            if (scenario.equals("submenu")) {
+                assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isNotEqualTo("Child");
+            }
             var assertions = new MessageAssertions(messages);
             assertions.assertMessage(player, messages.key("menu.economy.charged"), Arg.string("price", "15.0"));
-            assertions.assertMessage(player, messages.key(refused ? "menu.economy.refund_failed"
+            assertions.assertMessage(player, messages.key(unconfirmed ? "menu.economy.refund_failed"
                     : "menu.economy.command_failed"));
             assertThat(player.nextComponentMessage()).isNull();
             assertThat(log.messages(Level.WARNING)).anySatisfy(line ->

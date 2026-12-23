@@ -5,7 +5,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [4.0.0] - 2026-12-24
 
 ### Changed
 
@@ -15,9 +15,33 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   change menu files, configuration, commands or permissions.
 - 最低框架版本提高到 UltiTools-API 7.8.0（3.0.0 要求 7.1.0），`plugin.yml` 声明 `api-version: 780`，更早的框架会拒绝加载本模块。
   更换模块 JAR 前请先将 UltiTools 升级到 7.8.0。提高最低版本本身不改动菜单文件、配置、命令和权限。
+- A button whose `position` is not a whole number, such as `11.0` or `"11"`, is now skipped with a warning that
+  names the file, the button and the valid range. 3.0.0 rounded the number down or used slot 0. Check the log
+  after upgrading and write such positions as plain whole numbers.
+- 按钮的 `position` 不是整数（例如 `11.0` 或 `"11"`）时，现在会跳过该按钮，并在警告中写明文件、按钮和有效范围。3.0.0 会
+  舍去小数或改用 0 号格。升级后请查看日志，把这类位置改写成普通整数。
 
 ### Fixed
 
+- When a paid button's command throws an error, the price is now refunded once and the player is told whether the
+  refund succeeded. 3.0.0 kept the money. The remaining commands and the sub-menu are skipped; commands that
+  already ran are not undone. A command that is unknown or only reports a failure is not refunded.
+- 收费按钮的命令抛出异常时，现在会退款一次，并告诉玩家退款是否成功；3.0.0 不退款。其余命令和子菜单不再执行，已执行的
+  命令不会撤销。命令不存在或只是提示失败时不退款。
+- A paid click is no longer lost without a trace when the module unloads before the button's commands or the refund
+  can run. If the money cannot be returned safely at that moment, the console logs
+  `Manual refund required for <player> (<uuid>), menu <menu>, amount <price>. No deposit attempted.`
+  Search the log for that line after a shutdown or after unloading the module, and pay those players back by hand.
+  If no economy is available, the log says that the refund was not attempted.
+- 模块在按钮命令或退款执行前卸载时，玩家付的钱不再无声丢失。当时无法安全退回的，控制台会记录
+  `需手动退款给 <player>（<uuid>），菜单 <menu>，金额 <price>。尚未尝试入账。`
+  关服或卸载模块后请在日志中查找这一行，并手动退款给这些玩家。没有可用的经济系统时，日志会写明未尝试退款。
+- Paid buttons now work when the economy plugin cannot format an amount. 3.0.0 took the money and then ran nothing.
+  The plain number, such as `15.0`, is shown instead.
+- 经济插件无法格式化金额时，收费按钮现在能正常使用，并改为显示纯数字（例如 `15.0`）。3.0.0 会扣款但什么都不执行。
+- A button whose `position` is outside the menu no longer stops the whole menu from opening. Only that button is
+  skipped, with a warning.
+- 按钮的 `position` 超出菜单大小时，不再导致整个菜单打不开；现在只跳过该按钮并记录警告。
 - `click_cooldown_ms` is now measured between the server's events for two menu clicks, not between the ticks
   that run them. Waiting for a tick no longer makes a click just after the cooldown ignored, or one just before
   its end run and charge. A busy server can still fire a click's event late, which changes the measured time.
@@ -37,6 +61,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   on which 3.0.0 and later do not load; the command is suggested and usable at once (#44).
 - README 删除「通过 `/menu reload` 新增的命令可能要重启才可用」的说明：它只针对 3.0.0 起已无法加载本模块的服务端；
   现在新增后立即可补全、可使用（#44）。
+- The README now says that `ultikits.menu.use` is granted to operators by default, so other players need it
+  explicitly. The permission itself has not changed.
+- README 现在写明 `ultikits.menu.use` 默认只给 OP，其他玩家需要单独授予。权限本身没有变化。
 
 ## [3.0.0] - 2026-12-07
 

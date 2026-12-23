@@ -20,6 +20,7 @@ import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Ack;
+import com.ultikits.ultitools.ui.ClickKind;
 import com.ultikits.ultitools.ui.GridClick;
 import com.ultikits.ultitools.ui.GridSession;
 import com.ultikits.ultitools.ui.UiResult;
@@ -32,6 +33,7 @@ import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 
 import java.util.ArrayList;
@@ -64,7 +66,11 @@ public final class CustomMenuGui extends DeclarativeGui {
             .priority(EventPriority.MONITOR).eventHandler(this::recordArrival).build();
     private long lastClickTime;
 
-    private record Arrival(int slot, long time) {}
+    private record Arrival(int slot, boolean left, long time) {
+        private boolean matches(GridClick click) {
+            return slot == click.slot().index() && left == (click.kind() == ClickKind.LEFT);
+        }
+    }
 
     CustomMenuGui(UiService ui, Scheduler scheduler, Messages messages, PluginLogger logger, Player player,
                   MenuDefinition menu, MenuService menuService, int clickCooldownMs) {
@@ -108,8 +114,10 @@ public final class CustomMenuGui extends DeclarativeGui {
      */
     private boolean recordArrival(InventoryClickEvent event) {
         int slot = event.getRawSlot();
-        if (slot >= 0 && slot < menu.getSize() && event.getWhoClicked().getUniqueId().equals(viewer().getUniqueId())) {
-            Arrival arrival = new Arrival(slot, nanoTime.getAsLong());
+        // The grid never runs an action for a double-click.
+        if (slot >= 0 && slot < menu.getSize() && event.getClick() != ClickType.DOUBLE_CLICK
+                && event.getWhoClicked().getUniqueId().equals(viewer().getUniqueId())) {
+            Arrival arrival = new Arrival(slot, event.getClick() == ClickType.LEFT, nanoTime.getAsLong());
             arrivals.add(arrival);
             // The grid drops some clicks, such as a repeated left click. Do not leave theirs for a later click.
             scheduler.entity(viewer()).run(() -> arrivals.removeIf(pending -> pending == arrival));
@@ -120,12 +128,28 @@ public final class CustomMenuGui extends DeclarativeGui {
     private long arrivalTime(GridClick click) {
         for (Iterator<Arrival> pending = arrivals.iterator(); pending.hasNext(); ) {
             Arrival arrival = pending.next();
-            if (arrival.slot() == click.slot().index()) {
+            if (arrival.matches(click)) {
                 pending.remove();
                 return arrival.time();
             }
         }
         return nanoTime.getAsLong();
+    }
+
+    /**
+     * The grid drops repeated left clicks and does not say which one it ran. When several wait for the same
+     * tick, start the cooldown from the last, so that it never ends early and lets a second charge through.
+     */
+    private long cooldownStart(GridClick click, long arrived) {
+        long start = arrived;
+        if (click.kind() == ClickKind.LEFT) {
+            for (Arrival arrival : arrivals) {
+                if (arrival.matches(click)) {
+                    start = arrival.time();
+                }
+            }
+        }
+        return start;
     }
 
     @Override
@@ -171,7 +195,7 @@ public final class CustomMenuGui extends DeclarativeGui {
         if (lastClickTime != 0 && arrived - lastClickTime < TimeUnit.MILLISECONDS.toNanos(clickCooldownMs)) {
             return;
         }
-        lastClickTime = arrived;
+        lastClickTime = cooldownStart(click, arrived);
         Player player = viewer();
 
         String permission = button.getPermission();

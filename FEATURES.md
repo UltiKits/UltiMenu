@@ -216,7 +216,11 @@ withdrawal and no player or console commands, even if the button has a price and
 The cooldown runs between the server's inventory-click events, not between those queued actions,
 so waiting for a tick neither shortens nor lengthens it (`UltiKits/UltiMenu#77`). While the server
 is too busy to read packets, clicks wait and their events fire late; a second click held up with
-the first can then still fall inside the cooldown. It is ignored and nothing is charged.
+the first can then still fall inside the cooldown. It is ignored and nothing is charged. If only
+the second click is held up, its wait counts towards the cooldown. When several left clicks on one
+slot wait for the same tick, the cooldown starts from the last. If another plugin cancels a click
+before the grid sees it, a later click on that slot in the same tick can take the cancelled click's
+time, so the cooldown can end early by the time between the two and allow another charge.
 If the Vault provider throws while formatting a price, the deduction or insufficient-balance
 notice shows the plain number. A paid click still proceeds to command delivery or refund.
 A button that keeps the menu open runs its commands on the player's next tick. If the player

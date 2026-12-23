@@ -249,6 +249,50 @@ class MenuGridTest {
         assertThat(executions).hasValue(2);
     }
 
+    /**
+     * A click the grid drops must not lend its time to a click that waits for the same tick: the cooldown
+     * would then start early and charge again too soon, or reject a click that arrived after it.
+     * {@code |} is a tick, {@code /5} another slot, and {@code ~} outlasts the grid's own left-click filter,
+     * which uses the real clock.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "RIGHT@0 | RIGHT@190 DOUBLE_CLICK@205 RIGHT@235 | RIGHT@410, 2",
+            "RIGHT@0 | LEFT@190 LEFT@205 RIGHT@235 | RIGHT@410, 2",
+            "RIGHT@0 | RIGHT@170 DOUBLE_CLICK@190 RIGHT@210, 2",
+            "LEFT@0 | RIGHT@199/5 LEFT@206 ~ LEFT@251 | RIGHT@410, 2",
+            "RIGHT@0 | LEFT@195 LEFT@205, 1"})
+    void droppedClicksInTheSameTickDoNotChangeWhatIsCharged(String sequence, int charges, ServerMock server)
+            throws InterruptedException {
+        AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1));
+        registerCounter(server);
+        AtomicInteger withdrawals = registerEconomy(server, new AtomicInteger(100));
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        for (int slot : new int[]{4, 5}) {
+            ButtonDefinition button = button(slot, false);
+            button.setPrice(15);
+            menu.getButtons().put("button" + slot, button);
+        }
+        gui(player, menu, 200, clock).show();
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+
+        for (String step : sequence.split(" ")) {
+            switch (step) {
+                case "|" -> time.advanceTicks(1);
+                case "~" -> Thread.sleep(260);
+                default -> {
+                    String[] parts = step.split("[@/]");
+                    clickAt(server, player, parts.length > 2 ? Integer.parseInt(parts[2]) : 4,
+                            ClickType.valueOf(parts[0]), clock, Long.parseLong(parts[1]));
+                }
+            }
+        }
+        time.advanceTicks(3);
+        assertThat(withdrawals).hasValue(charges);
+    }
+
     @Test
     void theArrivalListenerLivesOnlyWhileAMenuIsOpen(ServerMock server) {
         registerCounter(server);

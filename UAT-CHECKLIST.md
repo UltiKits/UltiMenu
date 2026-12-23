@@ -160,3 +160,12 @@ depth rather than the gate anyone reaches first.
 |---|---|---|---|---|---|
 | ultimenu.i18n.language | `language: auto`, `fallback-language: en`; connect one `en_us` and one `zh_cn` client; no message overrides; players may run `/menu help` | Run `/menu help` once on each client and once in console | Headers are `=== UltiMenu Command Help ===` for the English client and console and `=== UltiMenu 命令帮助 ===` for the Chinese client; each contains the four same command forms with descriptions in its expected language | server | |
 | ultimenu.i18n.language.neg-edited-old-language-file | `language: en`, `fallback-language: en`; isolated server, with an edited old `lang/en.json` help header and no `messages/en.yml` override; backed-up baseline with recorded hashes | Start and run `menu help` in console; stop and manually move that custom text into `messages/en.yml` as `menu.help.header` with MiniMessage formatting, start and rerun `menu help`; restore fixtures | The first header is the bundled English one, not the edit. The second is the custom header; the four unedited help lines still use the bundled English catalogue. The old JSON is unchanged | server | |
+
+## Module Loading
+
+The framework performs this refusal from `api-version` in `plugin.yml`. It has no `FEATURES.md` row
+because no code in this module runs.
+
+| ID | Preconditions | Steps | Expected | Layer | Covers |
+|---|---|---|---|---|---|
+| ultimenu.load.neg-old-framework | Isolated server with UltiTools-API 7.7.4 and this module's JAR in `plugins/UltiTools/plugins/`; no other plugin or module provides `/menu`; the same JAR's SHA-256 is recorded | 1. Start the server, read the startup log and run `menu list` in console. 2. Stop, replace only the framework JAR with 7.8.0, start again and run `menu list` | Step 1: one WARNING contains `[ULTI-6020]` and `Module 'UltiTools-Menu' requires api-version 780 in plugin.yml, but the running UltiTools-API level is 774; refusing to load.` There is no `UltiTools-Menu loaded!` line and the server does not recognise `menu`. Step 2: the log contains `UltiTools-Menu loaded!`, no `ULTI-6020`, and `menu list` prints the menu list | server | |

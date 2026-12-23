@@ -55,6 +55,9 @@ class PluginMetadataTest {
     private static final Pattern MINIMUM_CLAIM =
             Pattern.compile("\\b([67]\\.\\d+\\.\\d+)(?:\\+|%2B|\\s*或更高|\\s+or (?:later|newer|higher))");
 
+    /** A module API level quoted in the README, e.g. {@code api-version: 780}. */
+    private static final Pattern API_LEVEL = Pattern.compile("\\bapi-version:\\s*(\\d+)");
+
     private static YamlConfiguration shippedPluginYml() throws IOException {
         InputStream in = PluginMetadataTest.class.getClassLoader().getResourceAsStream("plugin.yml");
         assertThat(in).as("shipped plugin.yml on the test classpath").isNotNull();
@@ -141,6 +144,14 @@ class PluginMetadataTest {
             }
         }
         assertThat(stale).as("framework minimums in the README that are not 7.8").isEmpty();
+    }
+
+    @Test
+    @DisplayName("every api-version quoted in the README equals the declared level")
+    void readmeQuotesTheDeclaredApiVersion() throws Exception {
+        assertThat(API_LEVEL.matcher(read(projectFile("README.md"))).results().map(match -> match.group(1)))
+                .isNotEmpty()
+                .containsOnly(String.valueOf(REQUIRED_API_VERSION));
     }
 
     @Test

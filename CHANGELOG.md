@@ -7,6 +7,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The minimum framework version is now UltiTools-API 7.8.0 (3.0.0 required 7.1.0), and `plugin.yml`
+  declares `api-version: 780`. An older framework refuses to load the module. Upgrade UltiTools to
+  7.8.0 before replacing this module's JAR. Raising the minimum does not
+  change menu files, configuration, commands or permissions.
+- 最低框架版本提高到 UltiTools-API 7.8.0（3.0.0 要求 7.1.0），`plugin.yml` 声明 `api-version: 780`，更早的框架会拒绝加载本模块。
+  更换模块 JAR 前请先将 UltiTools 升级到 7.8.0。提高最低版本本身不改动菜单文件、配置、命令和权限。
+
 ### Documentation
 
 - The README no longer warns that a command added by `/menu reload` may need a restart. That applied to servers

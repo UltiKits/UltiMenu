@@ -1,6 +1,6 @@
 # UltiMenu
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.1.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.8.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 
 UltiMenu 是基于 UltiTools-API 框架开发的自定义菜单插件模块，允许服务器管理员通过 YAML 配置文件创建任意数量的 GUI 菜单，支持按钮命令、经济扣费、子菜单跳转、物品绑定和 PlaceholderAPI 变量。
 
@@ -87,7 +87,7 @@ for players only, takes no arguments, and requires **both** `ultikits.menu.use` 
 
 ## 📦 安装
 
-1. 使用 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.1.0 或更高版本。本模块声明 `api-version: 710`，更早的框架会拒绝加载它
+1. 使用 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.8.0 或更高版本。本模块声明 `api-version: 780`，更早的框架会拒绝加载它
 2. 将 UltiMenu JAR 放入 `plugins/UltiTools/plugins/` 目录
 3. 重启服务器（`/ul reload` 只重载配置，不会加载新的模块 JAR）
 4. 首次启动会按框架 `language`（设为 `auto` 时按 `fallback-language`）生成 `menus/example.yml`，支持中文和英文，其他语言使用英文示例。已有的 `menus/` 目录不会被改动

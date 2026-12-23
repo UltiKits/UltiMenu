@@ -61,7 +61,7 @@ public final class MenuPaperProbe extends JavaPlugin {
         var guiType = loader.loadClass("com.ultikits.plugins.menu.gui.CustomMenuGui");
         var menuType = loader.loadClass("com.ultikits.plugins.menu.model.MenuDefinition");
         var serviceType = loader.loadClass("com.ultikits.plugins.menu.services.MenuService");
-        var context = module.getContext();
+        var beans = module.getBeanRegistry();
         var received = new ArrayList<String>();
         var id = UUID.randomUUID();
         Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
@@ -125,11 +125,11 @@ public final class MenuPaperProbe extends JavaPlugin {
             var constructor = guiType.getDeclaredConstructor(UiService.class, Scheduler.class, Messages.class,
                     PluginLogger.class, Player.class, menuType, serviceType, int.class);
             constructor.setAccessible(true);
-            var service = context.getBean(serviceType);
+            var service = beans.getBean(serviceType);
             var menu = serviceType.getMethod("getMenu", String.class).invoke(service, "fixture");
-            var gui = (DeclarativeGui) constructor.newInstance(context.getBean(UiService.class), context.getBean(Scheduler.class),
-                    context.getBean(Messages.class), new PluginLogger(getName(), getLogger()), player, menu, service, 200);
-            verifyIcons(gui, player, context.getBean(ItemRenderer.class));
+            var gui = (DeclarativeGui) constructor.newInstance(beans.getBean(UiService.class), beans.getBean(Scheduler.class),
+                    beans.getBean(Messages.class), new PluginLogger(getName(), getLogger()), player, menu, service, 200);
+            verifyIcons(gui, player, beans.getBean(ItemRenderer.class));
             var charge = guiType.getDeclaredMethod("charge", Player.class, double.class);
             charge.setAccessible(true);
             Object charged = charge.invoke(gui, player, 15.0);

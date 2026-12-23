@@ -350,6 +350,85 @@ class MenuGridTest {
         }
     }
 
+    /** The parent can still accept a click after the command opened the child and before the child shows. */
+    @Test
+    void aClickInTheParentWhileTheChildIsOpeningCountsInTheChild(ServerMock server) {
+        AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1));
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger withdrawals = registerEconomy(server, new AtomicInteger(100));
+        PlayerMock player = server.addPlayer();
+        MenuDefinition child = menu();
+        child.setTitle("Child");
+        ButtonDefinition paid = button(4, false);
+        paid.setPrice(15);
+        child.getButtons().put("paid", paid);
+        String label = "openmenu" + COMMAND_IDS.incrementAndGet();
+        server.getCommandMap().register("menutest", new Command(label) {
+            @Override
+            public boolean execute(CommandSender sender, String alias, String[] arguments) {
+                gui(player, child, 200, clock).show();
+                return true;
+            }
+        });
+        MenuDefinition parent = menu();
+        ButtonDefinition link = button(4, false);
+        link.setPlayerCommands(List.of(label));
+        parent.getButtons().put("link", link);
+        parent.getButtons().put("other", button(5, false));
+        gui(player, parent, 200, clock).show();
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 0);
+        time.advanceTicks(1);
+        clickAt(server, player, 5, ClickType.RIGHT, clock, 210);
+        time.advanceTicks(5);
+        assertThat(executions).hasValue(1);
+        assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isEqualTo("Child");
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 260);
+        time.advanceTicks(5);
+        assertThat(withdrawals).hasValue(0);
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 410);
+        time.advanceTicks(5);
+        assertThat(withdrawals).hasValue(1);
+    }
+
+    /** Through the module's own command and the real clock. The configured cooldown is 300 ms. */
+    @ParameterizedTest
+    @ValueSource(strings = {"menu child", "menu open child"})
+    void theCooldownContinuesThroughTheModulesOwnCommand(String command, ServerMock server)
+            throws InterruptedException {
+        registerCounter(server);
+        AtomicInteger withdrawals = registerEconomy(server, new AtomicInteger(100));
+        PlayerMock player = server.addPlayer();
+        player.addAttachment(server.getPluginManager().getPlugin("UltiTools"), MenuAccess.BASE_PERMISSION, true);
+        MenuDefinition child = menu();
+        child.setFileName("child");
+        child.setTitle("Child");
+        ButtonDefinition paid = button(4, false);
+        paid.setPrice(15);
+        child.getButtons().put("paid", paid);
+        ((MenuFixtures) service).menus = Map.of("child", child);
+        MenuDefinition parent = menu();
+        ButtonDefinition link = button(4, false);
+        link.setPlayerCommands(List.of(command));
+        parent.getButtons().put("link", link);
+        screens.open(player, parent, service);
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+
+        click(server, player, 4, ClickType.RIGHT);
+        time.advanceTicks(5);
+        assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isEqualTo("Child");
+        click(server, player, 4, ClickType.RIGHT);
+        time.advanceTicks(5);
+        assertThat(withdrawals).hasValue(0);
+        Thread.sleep(320);
+        click(server, player, 4, ClickType.RIGHT);
+        time.advanceTicks(5);
+        assertThat(withdrawals).hasValue(1);
+    }
+
     @Test
     void aMenuOpenedOutsideAButtonClickStartsWithoutACooldown(ServerMock server) {
         AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1));

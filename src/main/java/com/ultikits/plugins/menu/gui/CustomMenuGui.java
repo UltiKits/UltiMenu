@@ -64,9 +64,14 @@ public final class CustomMenuGui extends DeclarativeGui {
     // MONITOR: the grid queues the click's action at LOWEST, so the removal queued here runs after it.
     private final TempListener arrivalListener = TempListener.common(InventoryClickEvent.class)
             .priority(EventPriority.MONITOR).eventHandler(this::recordArrival).build();
-    private long lastClickTime;
+    /** Shared with the menus this one opens: it can still accept a click before the next one shows. */
+    private Cooldown cooldown = new Cooldown();
     /** The menu whose button is running its commands or opening its sub-menu now. Server thread only. */
     private static CustomMenuGui dispatching;
+
+    private static final class Cooldown {
+        private long lastClickTime;
+    }
 
     private record Arrival(int slot, boolean left, long time) {
         private boolean matches(GridClick click) {
@@ -95,12 +100,12 @@ public final class CustomMenuGui extends DeclarativeGui {
 
     /**
      * Opens the menu and times its clicks from their arrival until it closes. A menu opened by a button,
-     * directly or through one of its commands, continues that button's cooldown (UltiKits/UltiMenu#79).
+     * directly or through one of its commands, shares that button's cooldown (UltiKits/UltiMenu#79).
      */
     GridSession show() {
         CustomMenuGui opener = dispatching;
         if (opener != null && opener.viewer().getUniqueId().equals(viewer().getUniqueId())) {
-            lastClickTime = opener.lastClickTime;
+            cooldown = opener.cooldown;
         }
         arrivalListener.register();
         try {
@@ -201,10 +206,10 @@ public final class CustomMenuGui extends DeclarativeGui {
     private void handleButtonClick(ButtonDefinition button, GridClick click) {
         GridSession session = click.session();
         long arrived = arrivalTime(click);
-        if (lastClickTime != 0 && arrived - lastClickTime < TimeUnit.MILLISECONDS.toNanos(clickCooldownMs)) {
+        if (cooldown.lastClickTime != 0 && arrived - cooldown.lastClickTime < TimeUnit.MILLISECONDS.toNanos(clickCooldownMs)) {
             return;
         }
-        lastClickTime = cooldownStart(click, arrived);
+        cooldown.lastClickTime = cooldownStart(click, arrived);
         Player player = viewer();
 
         String permission = button.getPermission();

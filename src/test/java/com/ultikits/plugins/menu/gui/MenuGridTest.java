@@ -293,6 +293,193 @@ class MenuGridTest {
         assertThat(withdrawals).hasValue(charges);
     }
 
+    /** UltiKits/UltiMenu#79: a quick second click must not buy something in the menu the first one opened. */
+    @ParameterizedTest
+    @CsvSource({
+            "open-menu, 120, 0", "open-menu, 199, 0", "open-menu, 200, 1", "open-menu, 300, 1",
+            "command, 120, 0", "command, 300, 1", "command-close, 120, 0", "command-close, 300, 1",
+            "reopen, 120, 0", "reopen, 300, 1"})
+    void theCooldownContinuesInAMenuOpenedByAClick(String way, int gap, int purchases, ServerMock server) {
+        AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1));
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger withdrawals = registerEconomy(server, new AtomicInteger(100));
+        PlayerMock player = server.addPlayer();
+        player.addAttachment(server.getPluginManager().getPlugin("UltiTools"), MenuAccess.BASE_PERMISSION, true);
+        MenuDefinition child = menu();
+        child.setFileName("child");
+        ButtonDefinition paid = button(4, false);
+        paid.setPrice(15);
+        child.getButtons().put("paid", paid);
+        ((MenuFixtures) service).menus = Map.of("child", child);
+        MenuDefinition parent = menu();
+        ButtonDefinition link = button(4, way.equals("command-close"));
+        MenuDefinition opened = way.equals("reopen") ? parent : child;
+        // /menu and open-command bindings open a menu in the command's own call, as this command does.
+        String label = "openmenu" + COMMAND_IDS.incrementAndGet();
+        server.getCommandMap().register("menutest", new Command(label) {
+            @Override
+            public boolean execute(CommandSender sender, String alias, String[] arguments) {
+                gui(player, opened, 200, clock).show();
+                return true;
+            }
+        });
+        link.setPlayerCommands(way.equals("open-menu") ? List.of() : List.of(label));
+        link.setOpenMenu(way.equals("open-menu") ? "child" : null);
+        parent.getButtons().put("link", link);
+        gui(player, parent, 200, clock).show();
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+        var before = player.getOpenInventory().getTopInventory();
+
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 0);
+        time.advanceTicks(5);
+        assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(before);
+        assertThat(withdrawals).hasValue(0);
+        if (way.equals("reopen")) {
+            link.setPrice(15);
+        }
+        clickAt(server, player, 4, ClickType.RIGHT, clock, gap);
+        time.advanceTicks(5);
+        assertThat(withdrawals).hasValue(purchases);
+        if (!way.equals("reopen")) {
+            assertThat(executions).hasValue(purchases);
+            // The ignored click does not extend the cooldown.
+            clickAt(server, player, 4, ClickType.RIGHT, clock, gap + 200);
+            time.advanceTicks(5);
+            assertThat(withdrawals).hasValue(purchases + 1);
+        }
+    }
+
+    /** The parent can still accept a click after the command opened the child and before the child shows. */
+    @Test
+    void aClickInTheParentWhileTheChildIsOpeningCountsInTheChild(ServerMock server) {
+        AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1));
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger withdrawals = registerEconomy(server, new AtomicInteger(100));
+        PlayerMock player = server.addPlayer();
+        MenuDefinition child = menu();
+        child.setTitle("Child");
+        ButtonDefinition paid = button(4, false);
+        paid.setPrice(15);
+        child.getButtons().put("paid", paid);
+        String label = "openmenu" + COMMAND_IDS.incrementAndGet();
+        server.getCommandMap().register("menutest", new Command(label) {
+            @Override
+            public boolean execute(CommandSender sender, String alias, String[] arguments) {
+                gui(player, child, 200, clock).show();
+                return true;
+            }
+        });
+        MenuDefinition parent = menu();
+        ButtonDefinition link = button(4, false);
+        link.setPlayerCommands(List.of(label));
+        parent.getButtons().put("link", link);
+        parent.getButtons().put("other", button(5, false));
+        gui(player, parent, 200, clock).show();
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 0);
+        time.advanceTicks(1);
+        clickAt(server, player, 5, ClickType.RIGHT, clock, 210);
+        time.advanceTicks(5);
+        assertThat(executions).hasValue(1);
+        assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isEqualTo("Child");
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 260);
+        time.advanceTicks(5);
+        assertThat(withdrawals).hasValue(0);
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 410);
+        time.advanceTicks(5);
+        assertThat(withdrawals).hasValue(1);
+    }
+
+    /** Through the module's own command and the real clock. The configured cooldown is 300 ms. */
+    @ParameterizedTest
+    @ValueSource(strings = {"menu child", "menu open child"})
+    void theCooldownContinuesThroughTheModulesOwnCommand(String command, ServerMock server)
+            throws InterruptedException {
+        registerCounter(server);
+        AtomicInteger withdrawals = registerEconomy(server, new AtomicInteger(100));
+        PlayerMock player = server.addPlayer();
+        player.addAttachment(server.getPluginManager().getPlugin("UltiTools"), MenuAccess.BASE_PERMISSION, true);
+        MenuDefinition child = menu();
+        child.setFileName("child");
+        child.setTitle("Child");
+        ButtonDefinition paid = button(4, false);
+        paid.setPrice(15);
+        child.getButtons().put("paid", paid);
+        ((MenuFixtures) service).menus = Map.of("child", child);
+        MenuDefinition parent = menu();
+        ButtonDefinition link = button(4, false);
+        link.setPlayerCommands(List.of(command));
+        parent.getButtons().put("link", link);
+        screens.open(player, parent, service);
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+
+        click(server, player, 4, ClickType.RIGHT);
+        time.advanceTicks(5);
+        assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isEqualTo("Child");
+        click(server, player, 4, ClickType.RIGHT);
+        time.advanceTicks(5);
+        assertThat(withdrawals).hasValue(0);
+        Thread.sleep(320);
+        click(server, player, 4, ClickType.RIGHT);
+        time.advanceTicks(5);
+        assertThat(withdrawals).hasValue(1);
+    }
+
+    @Test
+    void aMenuOpenedOutsideAButtonClickStartsWithoutACooldown(ServerMock server) {
+        AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1));
+        AtomicInteger executions = registerCounter(server);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        menu.getButtons().put("button", button(4, false));
+        TestTime time = new TestTime(server);
+        gui(player, menu, 200, clock).show();
+        time.advanceTicks(1);
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 0);
+        time.advanceTicks(5);
+        assertThat(executions).hasValue(1);
+
+        gui(player, menu, 200, clock).show();
+        time.advanceTicks(1);
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 120);
+        time.advanceTicks(5);
+        assertThat(executions).hasValue(2);
+    }
+
+    @Test
+    void aMenuOpenedForAnotherPlayerDoesNotTakeTheClickersCooldown(ServerMock server) {
+        AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1));
+        AtomicInteger executions = registerCounter(server);
+        PlayerMock clicker = server.addPlayer();
+        PlayerMock other = server.addPlayer();
+        MenuDefinition target = menu();
+        target.getButtons().put("button", button(4, false));
+        String label = "openmenu" + COMMAND_IDS.incrementAndGet();
+        server.getCommandMap().register("menutest", new Command(label) {
+            @Override
+            public boolean execute(CommandSender sender, String alias, String[] arguments) {
+                gui(other, target, 200, clock).show();
+                return true;
+            }
+        });
+        MenuDefinition menu = menu();
+        ButtonDefinition opener = button(4, false);
+        opener.setPlayerCommands(List.of(label));
+        menu.getButtons().put("opener", opener);
+        gui(clicker, menu, 200, clock).show();
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+        clickAt(server, clicker, 4, ClickType.RIGHT, clock, 0);
+        time.advanceTicks(5);
+        clickAt(server, other, 4, ClickType.RIGHT, clock, 120);
+        time.advanceTicks(5);
+        assertThat(executions).hasValue(1);
+    }
+
     @Test
     void theArrivalListenerLivesOnlyWhileAMenuIsOpen(ServerMock server) {
         registerCounter(server);

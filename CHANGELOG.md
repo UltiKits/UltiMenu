@@ -25,6 +25,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `click_cooldown_ms` 现在按服务器触发两次菜单点击事件的时间间隔计算，不再按执行它们的 tick 计算。等待 tick 不再使
   冷却刚过时的点击被忽略，也不再使冷却将满时的点击执行并扣费。服务器繁忙时点击事件仍可能延后触发，影响算出的间隔。
   配置项名称、单位和默认值（200 毫秒）不变（#77）。
+- The click cooldown now continues in a menu that a button opens, through `open-menu` or a command it runs such
+  as `/menu shop`. A quick second click no longer buys something in the new menu. Menus a player opens with
+  their own command or a bound item start without a cooldown, as before (#79).
+- 点击按钮打开另一个菜单时（通过 `open-menu`，或按钮执行 `/menu shop` 之类的命令），点击冷却现在会延续到新菜单，
+  手快多点的一下不再误买新菜单里的东西。玩家自己用命令或绑定物品打开的菜单仍从无冷却开始（#79）。
 
 ### Documentation
 

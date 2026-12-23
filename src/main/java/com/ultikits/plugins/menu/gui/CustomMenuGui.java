@@ -10,6 +10,7 @@ import com.ultikits.ultitools.abstracts.gui.declarative.core.BuildContext;
 import com.ultikits.ultitools.abstracts.gui.declarative.core.Widget;
 import com.ultikits.ultitools.abstracts.gui.declarative.widgets.Container;
 import com.ultikits.ultitools.abstracts.gui.declarative.widgets.ItemDisplay;
+import com.ultikits.ultitools.interfaces.TempListener;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 import com.ultikits.ultitools.item.ItemSpec;
 import com.ultikits.ultitools.scheduling.Scheduler;
@@ -18,7 +19,10 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Ack;
+import com.ultikits.ultitools.ui.GridClick;
 import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.utils.EconomyUtils;
 import io.papermc.paper.datacomponent.DataComponentTypes;
@@ -27,7 +31,11 @@ import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.inventory.InventoryClickEvent;
 
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
@@ -49,7 +57,14 @@ public final class CustomMenuGui extends DeclarativeGui {
     private final MenuService menuService;
     private final int clickCooldownMs;
     private final LongSupplier nanoTime;
+    /** Clicks whose grid action has not run yet, oldest first. */
+    private final List<Arrival> arrivals = new ArrayList<>();
+    // MONITOR: the grid queues the click's action at LOWEST, so the removal queued here runs after it.
+    private final TempListener arrivalListener = TempListener.common(InventoryClickEvent.class)
+            .priority(EventPriority.MONITOR).eventHandler(this::recordArrival).build();
     private long lastClickTime;
+
+    private record Arrival(int slot, long time) {}
 
     CustomMenuGui(UiService ui, Scheduler scheduler, Messages messages, PluginLogger logger, Player player,
                   MenuDefinition menu, MenuService menuService, int clickCooldownMs) {
@@ -70,6 +85,49 @@ public final class CustomMenuGui extends DeclarativeGui {
         this.nanoTime = nanoTime;
     }
 
+    /** Opens the menu and times its clicks from their arrival until it closes. */
+    GridSession show() {
+        arrivalListener.register();
+        try {
+            return open();
+        } catch (RuntimeException | Error failure) {
+            arrivalListener.unregister();
+            throw failure;
+        }
+    }
+
+    @Override
+    protected void onGuiClose(UiResult<Ack> result) {
+        arrivalListener.unregister();
+    }
+
+    /**
+     * The grid runs a button's action on a later tick, and {@link GridClick} does not say when the click
+     * arrived. Reading the clock in the action rounds the time between two clicks to whole ticks, so a click
+     * just after the cooldown could be ignored (UltiKits/UltiMenu#77). Take the time here instead.
+     */
+    private boolean recordArrival(InventoryClickEvent event) {
+        int slot = event.getRawSlot();
+        if (slot >= 0 && slot < menu.getSize() && event.getWhoClicked().getUniqueId().equals(viewer().getUniqueId())) {
+            Arrival arrival = new Arrival(slot, nanoTime.getAsLong());
+            arrivals.add(arrival);
+            // The grid drops some clicks, such as a repeated left click. Do not leave theirs for a later click.
+            scheduler.entity(viewer()).run(() -> arrivals.removeIf(pending -> pending == arrival));
+        }
+        return false;
+    }
+
+    private long arrivalTime(GridClick click) {
+        for (Iterator<Arrival> pending = arrivals.iterator(); pending.hasNext(); ) {
+            Arrival arrival = pending.next();
+            if (arrival.slot() == click.slot().index()) {
+                pending.remove();
+                return arrival.time();
+            }
+        }
+        return nanoTime.getAsLong();
+    }
+
     @Override
     public Widget build(BuildContext context) {
         var root = Container.builder();
@@ -83,7 +141,7 @@ public final class CustomMenuGui extends DeclarativeGui {
                     continue;
                 }
                 root.child(ItemDisplay.builder(item(button)).slot(slot)
-                        .onClick(click -> handleButtonClick(button, click.session())).build());
+                        .onClick(click -> handleButtonClick(button, click)).build());
             }
         }
         return root.build();
@@ -107,12 +165,13 @@ public final class CustomMenuGui extends DeclarativeGui {
         return item.build();
     }
 
-    private void handleButtonClick(ButtonDefinition button, GridSession session) {
-        long now = nanoTime.getAsLong();
-        if (lastClickTime != 0 && now - lastClickTime < TimeUnit.MILLISECONDS.toNanos(clickCooldownMs)) {
+    private void handleButtonClick(ButtonDefinition button, GridClick click) {
+        GridSession session = click.session();
+        long arrived = arrivalTime(click);
+        if (lastClickTime != 0 && arrived - lastClickTime < TimeUnit.MILLISECONDS.toNanos(clickCooldownMs)) {
             return;
         }
-        lastClickTime = now;
+        lastClickTime = arrived;
         Player player = viewer();
 
         String permission = button.getPermission();
@@ -224,7 +283,7 @@ public final class CustomMenuGui extends DeclarativeGui {
             return;
         }
         if (nextMenu != null) {
-            new CustomMenuGui(ui, scheduler, messages, logger, player, nextMenu, menuService, clickCooldownMs, nanoTime).open();
+            new CustomMenuGui(ui, scheduler, messages, logger, player, nextMenu, menuService, clickCooldownMs, nanoTime).show();
         }
     }
 

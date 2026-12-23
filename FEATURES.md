@@ -213,6 +213,10 @@ are not subject to that extra filter, but all button actions still share `click_
 the icons are copies, not items players can take. The framework queues button actions until
 the next UI tick. Closing the menu before an action starts discards it entirely: no Vault
 withdrawal and no player or console commands, even if the button has a price and commands.
+The cooldown runs between the server's inventory-click events, not between those queued actions,
+so waiting for a tick neither shortens nor lengthens it (`UltiKits/UltiMenu#77`). While the server
+is too busy to read packets, clicks wait and their events fire late; a second click held up with
+the first can then still fall inside the cooldown. It is ignored and nothing is charged.
 If the Vault provider throws while formatting a price, the deduction or insufficient-balance
 notice shows the plain number. A paid click still proceeds to command delivery or refund.
 A button that keeps the menu open runs its commands on the player's next tick. If the player

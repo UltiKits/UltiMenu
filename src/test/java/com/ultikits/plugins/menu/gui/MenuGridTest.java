@@ -166,6 +166,128 @@ class MenuGridTest {
         }
     }
 
+    /**
+     * UltiKits/UltiMenu#77: the grid runs an action on a later tick, so the cooldown must compare when the
+     * clicks arrived, not when their actions ran. Each delay is the time a click waits for its action.
+     */
+    @ParameterizedTest
+    @CsvSource({"200,45,0,2", "211,45,5,2", "237,45,0,2", "199,0,45,1", "160,0,45,1", "100,0,900,1"})
+    void theCooldownMeasuresTheTimeBetweenArrivals(int gap, int firstDelay, int secondDelay, int expected,
+                                                   ServerMock server) {
+        AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1));
+        AtomicInteger executions = registerCounter(server);
+        AtomicInteger balance = new AtomicInteger(100);
+        AtomicInteger withdrawals = registerEconomy(server, balance);
+        PlayerMock player = server.addPlayer();
+        ButtonDefinition button = button(4, false);
+        button.setPrice(15);
+        MenuDefinition menu = menu();
+        menu.getButtons().put("button", button);
+        gui(player, menu, 200, clock).show();
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 0);
+        clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(firstDelay));
+        time.advanceTicks(1);
+        clickAt(server, player, 4, ClickType.RIGHT, clock, gap);
+        clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(secondDelay));
+        time.advanceTicks(3);
+
+        assertThat(executions).hasValue(expected);
+        assertThat(withdrawals).hasValue(expected);
+        assertThat(balance).hasValue(100 - 15 * expected);
+    }
+
+    @Test
+    void clicksWaitingForTheSameTickKeepTheirOwnArrivalTimes(ServerMock server) {
+        AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1));
+        AtomicInteger executions = registerCounter(server);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        menu.getButtons().put("first", button(4, false));
+        menu.getButtons().put("second", button(5, false));
+        gui(player, menu, 200, clock).show();
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+
+        // A repeat 40 ms later must neither run nor move the start of the cooldown.
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 0);
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 40);
+        time.advanceTicks(3);
+        assertThat(executions).hasValue(1);
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 205);
+        time.advanceTicks(3);
+        assertThat(executions).hasValue(2);
+
+        // A slow tick can hold clicks that arrived a full cooldown apart.
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 1000);
+        clickAt(server, player, 5, ClickType.RIGHT, clock, 1210);
+        time.advanceTicks(3);
+        assertThat(executions).hasValue(4);
+    }
+
+    @Test
+    void aLeftClickDroppedByTheGridDoesNotLendItsArrivalTimeToALaterClick(ServerMock server) {
+        AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1));
+        AtomicInteger executions = registerCounter(server);
+        PlayerMock player = server.addPlayer();
+        MenuDefinition menu = menu();
+        menu.getButtons().put("button", button(4, false));
+        gui(player, menu, 200, clock).show();
+        TestTime time = new TestTime(server);
+        time.advanceTicks(1);
+
+        // The grid times its own left-click filter with the real clock, so the second click is dropped.
+        clickAt(server, player, 4, ClickType.LEFT, clock, 0);
+        time.advanceTicks(1);
+        clickAt(server, player, 4, ClickType.LEFT, clock, 150);
+        time.advanceTicks(1);
+        assertThat(executions).hasValue(1);
+        clickAt(server, player, 4, ClickType.RIGHT, clock, 210);
+        time.advanceTicks(3);
+        assertThat(executions).hasValue(2);
+    }
+
+    @Test
+    void theArrivalListenerLivesOnlyWhileAMenuIsOpen(ServerMock server) {
+        registerCounter(server);
+        PlayerMock player = server.addPlayer();
+        player.addAttachment(server.getPluginManager().getPlugin("UltiTools"), MenuAccess.BASE_PERMISSION, true);
+        MenuDefinition parent = menu();
+        ButtonDefinition link = button(4, false);
+        link.setOpenMenu("child");
+        parent.getButtons().put("link", link);
+        MenuDefinition child = menu();
+        child.setFileName("child");
+        ((MenuFixtures) service).menus = Map.of("child", child);
+        int before = InventoryClickEvent.getHandlerList().getRegisteredListeners().length;
+        TestTime time = new TestTime(server);
+
+        screens.open(player, parent, service);
+        time.advanceTicks(1);
+        assertThat(InventoryClickEvent.getHandlerList().getRegisteredListeners()).hasSize(before + 1);
+        click(server, player, 4, ClickType.RIGHT);
+        time.advanceTicks(5);
+        // The sub-menu replaced its parent, and has the only listener.
+        assertThat(player.getOpenInventory().getTopInventory().getItem(4)).isNull();
+        assertThat(InventoryClickEvent.getHandlerList().getRegisteredListeners()).hasSize(before + 1);
+        player.closeInventory();
+        time.advanceTicks(2);
+        assertThat(InventoryClickEvent.getHandlerList().getRegisteredListeners()).hasSize(before);
+    }
+
+    private CustomMenuGui gui(PlayerMock player, MenuDefinition menu, int cooldown, AtomicLong clock) {
+        return new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, service, cooldown, clock::get);
+    }
+
+    /** Clicks with the clock at {@code millis} after the first second. */
+    private static void clickAt(ServerMock server, PlayerMock player, int slot, ClickType type, AtomicLong clock,
+                                long millis) {
+        clock.set(TimeUnit.SECONDS.toNanos(1) + TimeUnit.MILLISECONDS.toNanos(millis));
+        assertThat(click(server, player, slot, type).isCancelled()).isTrue();
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void closingBeforeTheUiTickChangesWhetherTheClickRuns(boolean closeImmediately, ServerMock server) {

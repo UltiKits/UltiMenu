@@ -16,6 +16,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 最低框架版本提高到 UltiTools-API 7.8.0（3.0.0 要求 7.1.0），`plugin.yml` 声明 `api-version: 780`，更早的框架会拒绝加载本模块。
   更换模块 JAR 前请先将 UltiTools 升级到 7.8.0。提高最低版本本身不改动菜单文件、配置、命令和权限。
 
+### Fixed
+
+- `click_cooldown_ms` is now measured between the times the server receives two menu clicks, not between
+  the ticks that run them. A click just after the cooldown is no longer ignored at random, and one just
+  before its end no longer sometimes runs or charges. The key, unit and default (200 ms) are unchanged (#77).
+- `click_cooldown_ms` 现在按服务器收到两次菜单点击的时间间隔计算，不再按执行它们的 tick 计算。冷却刚过时的点击不再
+  偶尔被忽略，冷却将满时的点击也不再偶尔执行或扣费。配置项名称、单位和默认值（200 毫秒）不变（#77）。
+
 ## [3.0.0] - 2026-12-07
 
 ### Changed in 3.0.0

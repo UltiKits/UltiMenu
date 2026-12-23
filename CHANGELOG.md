@@ -24,6 +24,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `click_cooldown_ms` 现在按服务器收到两次菜单点击的时间间隔计算，不再按执行它们的 tick 计算。冷却刚过时的点击不再
   偶尔被忽略，冷却将满时的点击也不再偶尔执行或扣费。配置项名称、单位和默认值（200 毫秒）不变（#77）。
 
+### Documentation
+
+- The README no longer warns that a command added by `/menu reload` may need a restart. That applied to servers
+  on which 3.0.0 and later do not load; the command is suggested and usable at once (#44).
+- README 删除「通过 `/menu reload` 新增的命令可能要重启才可用」的说明：它只针对 3.0.0 起已无法加载本模块的服务端；
+  现在新增后立即可补全、可使用（#44）。
+
 ## [3.0.0] - 2026-12-07
 
 ### Changed in 3.0.0

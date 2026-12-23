@@ -34,17 +34,19 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 
 public final class MenuPaperProbe extends JavaPlugin {
+    private final MenuPaperProbeSession session = new MenuPaperProbeSession(this);
+
     @Override
     public void onEnable() {
-        getServer().getPluginManager().registerEvents(new MenuPaperProbeRefund(this), this);
+        getServer().getPluginManager().registerEvents(new MenuPaperProbeRefund(this, MenuPaperProbeClient::channelOpen), this);
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
         try {
-            sender.sendMessage(probe());
+            sender.sendMessage(arguments.length == 0 ? probe() : session.run(arguments));
             return true;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError | AssertionError failure) {
+        } catch (ReflectiveOperationException | InterruptedException | RuntimeException | LinkageError | AssertionError failure) {
             getLogger().log(Level.SEVERE, "Menu dependency and item probe failed", failure);
             sender.sendMessage("Menu dependency and item probe failed: " + failure);
             return true;

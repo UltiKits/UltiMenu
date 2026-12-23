@@ -18,6 +18,7 @@ import org.bukkit.scheduler.BukkitScheduler;
 import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,6 +33,8 @@ class RefundProbeTest {
         var player = mock(Player.class);
         var entity = mock(EntityScheduler.class);
         when(player.getScheduler()).thenReturn(entity);
+        Predicate<Player> channelOpen = mock();
+        when(channelOpen.test(player)).thenReturn(true, false);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
         var view = mock(InventoryView.class);
         when(view.title()).thenReturn(Component.text("Refund probe"));
@@ -53,12 +56,13 @@ class RefundProbeTest {
             bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
             bukkit.when(Bukkit::getCurrentTick).thenReturn(42);
             services.register(Economy.class, economy, plugin, ServicePriority.Normal);
-            var probe = new MenuPaperProbeRefund(plugin);
+            var probe = new MenuPaperProbeRefund(plugin, channelOpen);
             probe.clicked(click);
             assertThat(services.load(Economy.class).withdrawPlayer(player, 15)).isSameAs(debit);
-            var order = inOrder(economy, player);
+            var order = inOrder(economy, player, channelOpen);
             order.verify(economy).withdrawPlayer(player, 15);
             order.verify(player).kick(Component.text("Refund probe"));
+            order.verify(channelOpen, times(2)).test(player);
 
             // Paper processes the disconnect after the kick returns, before tick end.
             var quit = mock(PlayerQuitEvent.class);

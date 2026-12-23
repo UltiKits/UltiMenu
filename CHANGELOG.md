@@ -16,6 +16,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 最低框架版本提高到 UltiTools-API 7.8.0（3.0.0 要求 7.1.0），`plugin.yml` 声明 `api-version: 780`，更早的框架会拒绝加载本模块。
   更换模块 JAR 前请先将 UltiTools 升级到 7.8.0。提高最低版本本身不改动菜单文件、配置、命令和权限。
 
+### Fixed
+
+- `click_cooldown_ms` is now measured between the server's events for two menu clicks, not between the ticks
+  that run them. Waiting for a tick no longer makes a click just after the cooldown ignored, or one just before
+  its end run and charge. A busy server can still fire a click's event late, which changes the measured time.
+  The key, unit and default (200 ms) are unchanged (#77).
+- `click_cooldown_ms` 现在按服务器触发两次菜单点击事件的时间间隔计算，不再按执行它们的 tick 计算。等待 tick 不再使
+  冷却刚过时的点击被忽略，也不再使冷却将满时的点击执行并扣费。服务器繁忙时点击事件仍可能延后触发，影响算出的间隔。
+  配置项名称、单位和默认值（200 毫秒）不变（#77）。
+
 ### Documentation
 
 - The README no longer warns that a command added by `/menu reload` may need a restart. That applied to servers

@@ -16,17 +16,22 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.Predicate;
 
 /** Single-player fixture for the refund-disconnect checklist row on disposable Paper servers. */
 final class MenuPaperProbeRefund implements Listener {
     private final JavaPlugin plugin;
+    private final Predicate<Player> channelOpen;
     private Player player;
     private Economy economy;
     private Economy observer;
     private int chargeTick = -1;
 
-    MenuPaperProbeRefund(JavaPlugin plugin) {
+    MenuPaperProbeRefund(JavaPlugin plugin, Predicate<Player> channelOpen) {
         this.plugin = plugin;
+        this.channelOpen = channelOpen;
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -76,6 +81,11 @@ final class MenuPaperProbeRefund implements Listener {
                 task -> plugin.getLogger().warning("Refund probe entity task ran"),
                 () -> plugin.getLogger().info("Refund probe retiredTick=" + Bukkit.getCurrentTick()));
         viewer.kick(Component.text("Refund probe"));
+        // The network thread closes the channel. Paper removes the player in this tick only if that is done by then.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
+        while (channelOpen.test(viewer) && System.nanoTime() < deadline) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+        }
     }
 
     private void clear() {

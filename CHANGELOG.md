@@ -5,6 +5,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Documentation
+
+- The README no longer warns that a command added by `/menu reload` may need a restart. That applied to servers
+  on which 3.0.0 and later do not load; the command is suggested and usable at once (#44).
+- README 删除「通过 `/menu reload` 新增的命令可能要重启才可用」的说明：它只针对 3.0.0 起已无法加载本模块的服务端；
+  现在新增后立即可补全、可使用（#44）。
+
 ## [3.0.0] - 2026-12-07
 
 ### Changed in 3.0.0

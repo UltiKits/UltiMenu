@@ -65,6 +65,8 @@ public final class CustomMenuGui extends DeclarativeGui {
     private final TempListener arrivalListener = TempListener.common(InventoryClickEvent.class)
             .priority(EventPriority.MONITOR).eventHandler(this::recordArrival).build();
     private long lastClickTime;
+    /** The menu whose button is running its commands or opening its sub-menu now. Server thread only. */
+    private static CustomMenuGui dispatching;
 
     private record Arrival(int slot, boolean left, long time) {
         private boolean matches(GridClick click) {
@@ -91,8 +93,15 @@ public final class CustomMenuGui extends DeclarativeGui {
         this.nanoTime = nanoTime;
     }
 
-    /** Opens the menu and times its clicks from their arrival until it closes. */
+    /**
+     * Opens the menu and times its clicks from their arrival until it closes. A menu opened by a button,
+     * directly or through one of its commands, continues that button's cooldown (UltiKits/UltiMenu#79).
+     */
     GridSession show() {
+        CustomMenuGui opener = dispatching;
+        if (opener != null && opener.viewer().getUniqueId().equals(viewer().getUniqueId())) {
+            lastClickTime = opener.lastClickTime;
+        }
         arrivalListener.register();
         try {
             return open();
@@ -302,12 +311,17 @@ public final class CustomMenuGui extends DeclarativeGui {
             charge.refund(false);
             return;
         }
-        if (!runCommands(playerCommands, player::performCommand, charge)
-                || !runCommands(consoleCommands, command -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command), charge)) {
-            return;
-        }
-        if (nextMenu != null) {
-            new CustomMenuGui(ui, scheduler, messages, logger, player, nextMenu, menuService, clickCooldownMs, nanoTime).show();
+        dispatching = this;
+        try {
+            if (!runCommands(playerCommands, player::performCommand, charge)
+                    || !runCommands(consoleCommands, command -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command), charge)) {
+                return;
+            }
+            if (nextMenu != null) {
+                new CustomMenuGui(ui, scheduler, messages, logger, player, nextMenu, menuService, clickCooldownMs, nanoTime).show();
+            }
+        } finally {
+            dispatching = null;
         }
     }
 

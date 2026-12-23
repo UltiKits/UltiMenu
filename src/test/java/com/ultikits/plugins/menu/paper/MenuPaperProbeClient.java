@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
@@ -37,31 +39,44 @@ final class MenuPaperProbeClient {
     MenuPaperProbeClient() throws ReflectiveOperationException, InterruptedException {
         var listener = call(server, "getConnection");
         connection = callStatic(NET + "Connection", "connectToLocalServer", call(listener, "startMemoryChannel"));
+        await("The in-memory connection did not become active", () -> active(connection) ? connection : null);
+        // This client is a server-side class, so Paper's limit on packets from players would end longer sessions.
+        declared(connection, "allPacketCounts").set(connection, null);
         // Login events and plugins expect an IP address, which an in-memory channel does not have.
-        var accepted = accepted(listener);
-        type(NET + "Connection").getField("address")
-                .set(accepted, new InetSocketAddress(InetAddress.getLoopbackAddress(), 1));
+        var accepted = await("The server did not accept the in-memory connection", () -> accepted(listener));
+        declared(accepted, "address").set(accepted, new InetSocketAddress(InetAddress.getLoopbackAddress(), 1));
         call(connection, "initiateServerboundPlayConnection", "localhost", 0,
                 listener(PROTOCOL + "login.ClientLoginPacketListener"));
         send("login.ServerboundHelloPacket", NAME, UUID.nameUUIDFromBytes(NAME.getBytes()));
     }
 
-    private static Object accepted(Object listener) throws ReflectiveOperationException, InterruptedException {
-        for (int attempt = 0; attempt < 100; attempt++) {
-            for (var name : new String[]{"pendingConnections", "connections"}) {
-                for (Object candidate : ((Collection<?>) field(listener, name)).toArray()) {
-                    if ((boolean) call(candidate, "isMemoryConnection") && (boolean) call(candidate, "isConnected")) {
-                        return candidate;
-                    }
-                }
-            }
-            Thread.sleep(10);
-        }
-        throw new IllegalStateException("The server did not accept the in-memory connection");
+    /** The network thread sets the address last. Until then packets are queued, and nothing flushes that queue here. */
+    private static boolean active(Object connection) {
+        return field(connection, "address") != null && (boolean) call(connection, "isConnected");
     }
 
-    /** Runs a command the way a client does when its player presses Enter. */
+    private static Object accepted(Object listener) {
+        return Stream.of("pendingConnections", "connections")
+                .flatMap(name -> Stream.of(((Collection<?>) field(listener, name)).toArray()))
+                .filter(candidate -> (boolean) call(candidate, "isMemoryConnection") && active(candidate))
+                .findFirst().orElse(null);
+    }
+
+    private static Object await(String failure, Supplier<Object> source) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            var value = source.get();
+            if (value != null) {
+                return value;
+            }
+            Thread.sleep(1);
+        }
+        throw new IllegalStateException(failure);
+    }
+
+    /** Runs a command the way a client does when its player presses Enter, and forgets the last screen. */
     void command(String command) {
+        screen = "";
         send("game.ServerboundChatCommandPacket", command);
     }
 
@@ -184,15 +199,19 @@ final class MenuPaperProbeClient {
     }
 
     private static Object field(Object target, String name) {
+        try {
+            return declared(target, name).get(target);
+        } catch (IllegalAccessException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    private static Field declared(Object target, String name) {
         for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
             for (Field field : type.getDeclaredFields()) {
                 if (field.getName().equals(name)) {
-                    try {
-                        field.setAccessible(true);
-                        return field.get(target);
-                    } catch (IllegalAccessException failure) {
-                        throw new IllegalStateException(failure);
-                    }
+                    field.setAccessible(true);
+                    return field;
                 }
             }
         }

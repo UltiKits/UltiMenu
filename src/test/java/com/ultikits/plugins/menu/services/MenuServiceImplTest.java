@@ -234,7 +234,8 @@ class MenuServiceImplTest {
 
     static Stream<Arguments> textOfAnotherTypeIsReportedAndStillUsed() {
         String date = Date.from(Instant.parse("2026-12-25T00:00:00Z")).toString();
-        return textKeys(Map.of("[a, b]", "[a, b]", "{a: b}", "{a=b}", "[]", "[]", "{}", "{}", "2026-12-25", date));
+        return textKeys(Map.of("[a, b]", "[a, b]", "{a: b}", "{a=b}", "[]", "[]", "{}", "{}", "2026-12-25", date,
+                "{a.b: c, d: {e: [f]}}", "{a={b=c}, d={e=[f]}}"));
     }
 
     /** A YAML alias can make a list contain itself. The other menus must still load. */
@@ -250,6 +251,20 @@ class MenuServiceImplTest {
 
     static Stream<Arguments> textThatContainsItselfDoesNotStopTheReload() {
         return textKeys(Map.of("&self [first, [*self]]", "...", "{a: &self [first, [*self]]}", "..."));
+    }
+
+    /** Whichever setting it is in, such a value costs only its own menu. */
+    @ParameterizedTest
+    @ValueSource(strings = {"bind-item: &self [a, [*self]]", "title: &self {a: *self}", "unused: &self {a: *self}",
+            "buttons: {button: {item: &self [a, [*self]]}}", "buttons: &self {button: *self}"})
+    void aMenuWithAValueThatContainsItselfDoesNotStopTheOthers(String line) throws IOException {
+        writeMenuYaml("a.yml", "size: 9\n");
+        writeMenuYaml("shop.yml", "size: 9\n" + line + "\n");
+        writeMenuYaml("z.yml", "size: 9\n");
+        service.reload();
+        assertThat(service.getMenuNames()).containsExactlyInAnyOrder("a", "z");
+        assertThat(log.messages(Level.WARNING)).containsExactly("Failed to load menu: shop.yml - its values are nested"
+                + " too deeply, or a YAML alias makes one of them contain itself");
     }
 
     /** Controls for the two tests above; the shipped examples are checked below. */

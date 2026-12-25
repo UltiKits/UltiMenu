@@ -5,7 +5,30 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [4.0.3] - 2026-12-25
+
+UltiMenu 4.0.3 requires UltiTools-API 7.8.0 or later. If you skipped any of the
+[3.0.0](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#300---2026-12-07),
+[4.0.0](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#400---2026-12-24),
+[4.0.1](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#401---2026-12-25) or
+[4.0.2](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#402---2026-12-25) releases, first read
+the changelog sections of the ones you skipped, in that order.
+
+UltiMenu 4.0.3 需要 UltiTools-API 7.8.0 或更高版本。如果你跳过了
+[3.0.0](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#300---2026-12-07)、
+[4.0.0](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#400---2026-12-24)、
+[4.0.1](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#401---2026-12-25) 或
+[4.0.2](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#402---2026-12-25) 中的任何一版，
+请先按这个顺序阅读更新日志里跳过的那几节。
+
+### Changed
+
+- After `/menu reload`, a menu that a player already had open no longer runs its buttons, even if its file did not
+  change. A click charges nothing, closes the menu and asks the player to open it again.
+- 执行 `/menu reload` 后，玩家之前已经打开的菜单不再执行按钮，菜单文件没有改动也一样。点击时不扣款，菜单会关闭，并提示玩家重新打开。
+- If the menus are reloaded after a click was accepted, for example by one of the button's own commands, the commands
+  still run and the price is kept, but the button's sub-menu does not open. The player is asked to open the menu again.
+- 如果点击已经生效后菜单才重载（例如由按钮自己的命令触发），命令仍会执行，价格照收，但不再打开该按钮的子菜单，并提示玩家重新打开菜单。
 
 ### Fixed
 
@@ -17,9 +40,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 菜单文件里应当写一行文字的地方，如果写成了列表、缩进块或没加引号的日期，现在控制台会警告，写明文件、键名和值，按钮上的键还会写明
   是哪个按钮。包括菜单的 `title`、`permission`、`bind-name`、`bind-lore`，以及按钮的 `name`、`permission`、`open-menu`。
   这样的值仍和以前一样转成文字使用，所以 `permission` 写错的菜单或按钮依然不对玩家开放。请把值加引号写在一行（#98）。
-- A list that contains itself through a YAML alias, written for one of these keys, no longer stops all menus from
-  loading (#98).
-- 这些键的值如果是用 YAML 别名写成的、包含自己的列表，不再导致所有菜单都无法加载（#98）。
+- Warnings that show a block now also show the values of a block inside it instead of `MemorySection[path=...]`. A
+  name with a dot, such as `menu.vip: true`, creates such an inner block.
+- 警告里显示缩进块时，块里面的块现在也会显示内容，不再显示 `MemorySection[path=...]`。带点号的名称（例如 `menu.vip: true`）
+  就会产生这样的块。
+- A value that contains itself through a YAML alias no longer stops all menus from loading. Such a list in one of the
+  text settings above is reported and its menu still loads. Anywhere else, a file that cannot be read because of it is
+  skipped with a warning and the other menus load (#98).
+- 用 YAML 别名写成、包含自己的值，不再导致所有菜单都无法加载。这样的列表写在上面这些文字设置里时，只会警告，菜单照常加载；
+  写在其他地方导致文件无法读取时，跳过该文件并警告，其他菜单照常加载（#98）。
 
 ## [4.0.2] - 2026-12-25
 

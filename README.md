@@ -50,6 +50,11 @@ UltiMenu 是基于 UltiTools-API 框架开发的自定义菜单插件模块，�
 | `/menu list` | 列出所有可用菜单 | `ultikits.menu.use` |
 | `/menu reload` | 重新加载所有菜单配置 | `ultikits.menu.admin` |
 
+执行 `/menu reload` 时玩家已经打开的菜单，重载后按钮不再执行：点击时不扣款、不执行命令，菜单会关闭并提示玩家重新打开。菜单文件没有改动也一样。
+
+After `/menu reload`, a menu that a player already had open no longer runs its buttons, even if its file did not change.
+A click charges nothing, closes the menu and asks the player to open it again.
+
 ## Dedicated menu commands / 独立菜单命令
 
 Opt in separately for each menu by adding a top-level key to its definition file:

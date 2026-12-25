@@ -82,6 +82,9 @@ public class MenuServiceImpl implements MenuService {
                     logger.info(serverText("menu.log.loaded", Arg.string("menu", menuName)));
                     loadedCount++;
                 }
+            } catch (StackOverflowError nested) {
+                // Bukkit itself cannot read a block that contains itself. Skip the file, not every menu.
+                logger.warn(serverText("menu.log.load_too_deep", Arg.string("file", file.getName())));
             } catch (Exception e) {
                 logger.warn(serverText("menu.log.load_failed", Arg.string("file", file.getName()), Arg.string("reason", String.valueOf(e.getMessage()))));
             }
@@ -429,13 +432,20 @@ public class MenuServiceImpl implements MenuService {
     private static String written(Object value) {
         try {
             if (value instanceof ConfigurationSection section) {
-                return section.getValues(false).toString();
+                return contents(section).toString();
             }
             return value instanceof String ? "\"" + value + "\"" : String.valueOf(value);
         } catch (StackOverflowError selfContaining) {
             // A YAML alias can make a list contain itself.
             return "...";
         }
+    }
+
+    /** A section shows its path, not its values, when it is turned into text. */
+    private static Map<String, Object> contents(ConfigurationSection section) {
+        Map<String, Object> values = section.getValues(false);
+        values.replaceAll((key, value) -> value instanceof ConfigurationSection inner ? contents(inner) : value);
+        return values;
     }
 
     private String serverText(String key, Arg... args) {

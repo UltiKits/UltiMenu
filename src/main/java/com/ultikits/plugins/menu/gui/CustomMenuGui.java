@@ -214,6 +214,12 @@ public final class CustomMenuGui extends DeclarativeGui {
         cooldown.lastClickTime = cooldownStart(click, arrived);
         Player player = viewer();
 
+        if (!isCurrent(menu)) {
+            messages.send(player, messages.key("menu.error.reloaded"));
+            session.close();
+            return;
+        }
+
         String permission = button.getPermission();
         if (permission != null && !permission.isEmpty() && !player.hasPermission(permission)) {
             messages.send(player, messages.key("menu.error.no_permission_button"));
@@ -269,6 +275,11 @@ public final class CustomMenuGui extends DeclarativeGui {
                         }
                     });
         }
+    }
+
+    /** Every load creates new definitions, so an open menu whose file did not change is no longer current either. */
+    private boolean isCurrent(MenuDefinition definition) {
+        return menuService.getMenu(definition.getFileName()) == definition;
     }
 
     private static Throwable taskCause(Throwable failure) {
@@ -367,6 +378,11 @@ public final class CustomMenuGui extends DeclarativeGui {
                 return;
             }
             if (nextMenu != null) {
+                // The menus may have been reloaded since the click, even by one of its commands.
+                if (!isCurrent(nextMenu)) {
+                    messages.send(player, messages.key("menu.error.reloaded"));
+                    return;
+                }
                 new CustomMenuGui(ui, scheduler, messages, logger, player, nextMenu, menuService, clickCooldownMs, nanoTime).show();
             }
         } finally {

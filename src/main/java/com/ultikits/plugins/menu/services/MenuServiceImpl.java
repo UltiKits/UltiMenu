@@ -82,6 +82,9 @@ public class MenuServiceImpl implements MenuService {
                     logger.info(serverText("menu.log.loaded", Arg.string("menu", menuName)));
                     loadedCount++;
                 }
+            } catch (StackOverflowError nested) {
+                // Bukkit itself cannot read a block that contains itself. Skip the file, not every menu.
+                logger.warn(serverText("menu.log.load_too_deep", Arg.string("file", file.getName())));
             } catch (Exception e) {
                 logger.warn(serverText("menu.log.load_failed", Arg.string("file", file.getName()), Arg.string("reason", String.valueOf(e.getMessage()))));
             }

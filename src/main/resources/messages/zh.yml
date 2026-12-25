@@ -1,6 +1,7 @@
 menu.service.name: "自定义菜单功能"
 menu.log.no_files: "没有找到菜单配置文件"
 menu.log.loaded: "已加载菜单: <menu>"
+menu.log.load_too_deep: "加载菜单失败: <file> - 内容嵌套过深，或某个值用 YAML 别名包含了自己"
 menu.log.load_failed: "加载菜单失败: <file> - <reason>"
 menu.log.loaded_count: "共加载 <count> 个菜单"
 menu.error.not_found: "<red>菜单 '<menu>' 不存在！"

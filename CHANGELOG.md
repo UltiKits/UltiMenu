@@ -44,9 +44,11 @@ UltiMenu 4.0.3 需要 UltiTools-API 7.8.0 或更高版本。如果你跳过了
   name with a dot, such as `menu.vip: true`, creates such an inner block.
 - 警告里显示缩进块时，块里面的块现在也会显示内容，不再显示 `MemorySection[path=...]`。带点号的名称（例如 `menu.vip: true`）
   就会产生这样的块。
-- A list that contains itself through a YAML alias, written for one of these keys, no longer stops all menus from
-  loading (#98).
-- 这些键的值如果是用 YAML 别名写成的、包含自己的列表，不再导致所有菜单都无法加载（#98）。
+- A value that contains itself through a YAML alias no longer stops all menus from loading. Such a list in one of the
+  text settings above is reported and its menu still loads. Anywhere else, a file that cannot be read because of it is
+  skipped with a warning and the other menus load (#98).
+- 用 YAML 别名写成、包含自己的值，不再导致所有菜单都无法加载。这样的列表写在上面这些文字设置里时，只会警告，菜单照常加载；
+  写在其他地方导致文件无法读取时，跳过该文件并警告，其他菜单照常加载（#98）。
 
 ## [4.0.2] - 2026-12-25
 

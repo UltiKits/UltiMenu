@@ -7,15 +7,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [4.0.1] - 2026-12-25
 
+UltiMenu 4.0.1 requires UltiTools-API 7.8.0 or later. If you are upgrading from a version earlier than 4.0.0, read the
+4.0.0 upgrade notes first.
+
+UltiMenu 4.0.1 需要 UltiTools-API 7.8.0 或更高版本。从 4.0.0 以前的版本升级，请先阅读 4.0.0 的升级说明。
+
 ### Changed
 
 - A button whose `price` is present but is not a plain number, such as `"500"`, `$500` or `1,000`, is now skipped
   with a warning that names the file, the button and the value. Such a button used to be free; after upgrading it
-  no longer appears in the menu. Check the log and write the price without quotes, currency signs or thousands separators. `.nan` and `.inf` are
-  skipped too. A button without a `price` is still free (#87).
+  no longer appears in the menu. Check the log and write the price without quotes, currency signs or thousands
+  separators. `.nan` and `.inf` are skipped too. A button without a `price` is still free (#87).
 - 按钮写了 `price` 但不是纯数字（例如 `"500"`、`$500` 或 `1,000`）时，现在会跳过该按钮，并在警告中写明文件、按钮和原值；
-  以前这样的按钮会变成免费，升级后则不再显示在菜单里。升级后请查看日志，把价格改成不带引号、货币符号和千分位逗号的数字。`.nan` 和 `.inf` 也会跳过。
-  没写 `price` 的按钮仍然免费（#87）。
+  以前这样的按钮会变成免费，升级后则不再显示在菜单里。请查看日志，把价格改成不带引号、货币符号和千分位逗号的数字。
+  `.nan` 和 `.inf` 也会跳过。没写 `price` 的按钮仍然免费（#87）。
 - Every button in the example menu now works on a new installation, without a second menu file, an economy, PlaceholderAPI
   or another module. The Server Rules button used to open a menu that did not exist, and the Spawn button ran a command
   that a new server does not have. An existing `menus/` folder is not touched (#84).

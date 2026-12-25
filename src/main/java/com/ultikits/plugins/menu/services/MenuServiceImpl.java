@@ -429,13 +429,20 @@ public class MenuServiceImpl implements MenuService {
     private static String written(Object value) {
         try {
             if (value instanceof ConfigurationSection section) {
-                return section.getValues(false).toString();
+                return contents(section).toString();
             }
             return value instanceof String ? "\"" + value + "\"" : String.valueOf(value);
         } catch (StackOverflowError selfContaining) {
             // A YAML alias can make a list contain itself.
             return "...";
         }
+    }
+
+    /** A section shows its path, not its values, when it is turned into text. */
+    private static Map<String, Object> contents(ConfigurationSection section) {
+        Map<String, Object> values = section.getValues(false);
+        values.replaceAll((key, value) -> value instanceof ConfigurationSection inner ? contents(inner) : value);
+        return values;
     }
 
     private String serverText(String key, Arg... args) {

@@ -234,7 +234,8 @@ class MenuServiceImplTest {
 
     static Stream<Arguments> textOfAnotherTypeIsReportedAndStillUsed() {
         String date = Date.from(Instant.parse("2026-12-25T00:00:00Z")).toString();
-        return textKeys(Map.of("[a, b]", "[a, b]", "{a: b}", "{a=b}", "[]", "[]", "{}", "{}", "2026-12-25", date));
+        return textKeys(Map.of("[a, b]", "[a, b]", "{a: b}", "{a=b}", "[]", "[]", "{}", "{}", "2026-12-25", date,
+                "{a.b: c, d: {e: [f]}}", "{a={b=c}, d={e=[f]}}"));
     }
 
     /** A YAML alias can make a list contain itself. The other menus must still load. */

@@ -40,6 +40,10 @@ UltiMenu 4.0.3 需要 UltiTools-API 7.8.0 或更高版本。如果你跳过了
 - 菜单文件里应当写一行文字的地方，如果写成了列表、缩进块或没加引号的日期，现在控制台会警告，写明文件、键名和值，按钮上的键还会写明
   是哪个按钮。包括菜单的 `title`、`permission`、`bind-name`、`bind-lore`，以及按钮的 `name`、`permission`、`open-menu`。
   这样的值仍和以前一样转成文字使用，所以 `permission` 写错的菜单或按钮依然不对玩家开放。请把值加引号写在一行（#98）。
+- Warnings that show a block now also show the values of a block inside it instead of `MemorySection[path=...]`. A
+  name with a dot, such as `menu.vip: true`, creates such an inner block.
+- 警告里显示缩进块时，块里面的块现在也会显示内容，不再显示 `MemorySection[path=...]`。带点号的名称（例如 `menu.vip: true`）
+  就会产生这样的块。
 - A list that contains itself through a YAML alias, written for one of these keys, no longer stops all menus from
   loading (#98).
 - 这些键的值如果是用 YAML 别名写成的、包含自己的列表，不再导致所有菜单都无法加载（#98）。

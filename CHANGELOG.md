@@ -5,6 +5,24 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Changed
+
+- A button with a `price` now checks that all its commands exist before it takes the money. If the server does not
+  have one of them, the click is refused: nothing is charged, none of the button's commands run, its sub-menu does
+  not open and the menu stays open. The player is told that the button is not available, and the console names the
+  menu, the button, the player and the missing commands. 4.0.1 took the price and only logged a warning.
+  A misspelled name, a missing plugin, wrong capital letters and an extra `/` in front all count as missing (#85).
+- 带 `price` 的按钮现在会在扣款前检查它的所有命令是否存在。只要有一条在服务器上不存在，这次点击就会被拒绝：
+  不扣款，不执行该按钮的任何命令，不打开子菜单，当前菜单保持打开。玩家会收到按钮暂时不能用的提示，控制台写明菜单、按钮、
+  玩家和不存在的命令。4.0.1 会照常扣款，只记录警告。命令拼错、插件没装、大小写不对、前面多写了 `/`，都算不存在（#85）。
+- This settles the question that the 4.0.1 notes left open. A command that exists, but that its sender may not use or
+  that reports a failure, still costs the price, is not refunded and logs the same warning as before. Free buttons
+  have not changed (#85).
+- 4.0.1 更新日志里「是否应当退款尚未决定」的问题就此定下：命令存在、但执行者无权使用或命令报告失败时，仍然照常扣款且不退款，
+  并记录与以前相同的警告。免费按钮没有变化（#85）。
+
 ## [4.0.1] - 2026-12-25
 
 UltiMenu 4.0.1 requires UltiTools-API 7.8.0 or later. If you are upgrading from a version earlier than 3.0.0, first

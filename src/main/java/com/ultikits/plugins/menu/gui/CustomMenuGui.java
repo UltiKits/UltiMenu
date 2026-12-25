@@ -39,6 +39,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -49,6 +50,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 public final class CustomMenuGui extends DeclarativeGui {
     private final UiService ui;
@@ -231,6 +233,17 @@ public final class CustomMenuGui extends DeclarativeGui {
             }
         }
 
+        if (button.getPrice() > 0) {
+            List<String> missing = missingCommands(button);
+            if (!missing.isEmpty()) {
+                logger.warn(LegacyConfigText.plain(messages.render(messages.key("menu.log.command_missing"),
+                        Audience.empty(), Arg.string("menu", menu.getFileName()), Arg.string("button", button.getId()),
+                        Arg.string("player", player.getName()), Arg.string("commands", String.join(", ", missing)))));
+                messages.send(player, messages.key("menu.error.button_unavailable"));
+                return;
+            }
+        }
+
         if (!charge(player, button.getPrice())) {
             return;
         }
@@ -305,6 +318,24 @@ public final class CustomMenuGui extends DeclarativeGui {
         }
     }
 
+    /**
+     * The names of the button's commands that the server does not have (UltiKits/UltiMenu#85). Paper matches the
+     * name exactly, so do not use {@code CommandMap.getCommand}: it lower-cases the name and would miss a
+     * command registered with capitals. A command that exists but refuses its sender is not missing.
+     */
+    private List<String> missingCommands(ButtonDefinition button) {
+        var known = Bukkit.getCommandMap().getKnownCommands();
+        return Stream.of(button.getPlayerCommands(), button.getConsoleCommands())
+                .filter(Objects::nonNull).flatMap(List::stream).map(this::commandName)
+                .filter(name -> !name.isEmpty() && !known.containsKey(name)).distinct().toList();
+    }
+
+    /** Expands placeholders only when the name needs it: one in the arguments may have effects of its own. */
+    private String commandName(String command) {
+        String name = command == null ? "" : label(command);
+        return name.contains("%") || name.contains("{") ? label(parsePlaceholders(viewer(), command)) : name;
+    }
+
     private List<String> expandCommands(List<String> commands) {
         return commands == null ? List.of() : commands.stream().map(command -> parsePlaceholders(viewer(), command)).toList();
     }
@@ -334,8 +365,9 @@ public final class CustomMenuGui extends DeclarativeGui {
         for (String command : commands) {
             try {
                 if (!execute.test(command)) {
-                    // Not a refund: Paper returns false when the sender has no such command, and a command
-                    // that merely reports a failure may already have had effects.
+                    // Not a refund: Paper returns false when the sender may not use the command, and a command
+                    // that merely reports a failure may already have had effects. A paid button whose command
+                    // does not exist was refused before the charge.
                     charge.commandUnsuccessful(label(command));
                 }
             } catch (RuntimeException failure) {

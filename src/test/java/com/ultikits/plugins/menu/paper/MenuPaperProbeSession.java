@@ -44,6 +44,8 @@ final class MenuPaperProbeSession {
                 client.command(String.join(" ", Arrays.copyOfRange(arguments, 1, arguments.length)));
                 yield "sent";
             }
+            case "perform" -> "performed=" + player().performCommand(
+                    String.join(" ", Arrays.copyOfRange(arguments, 1, arguments.length)));
             case "click" -> {
                 client.click(arguments.length > 1 ? Integer.parseInt(arguments[1]) : 4);
                 yield "sent";

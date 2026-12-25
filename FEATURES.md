@@ -178,14 +178,15 @@ carries its own click handler assembled from the button's own configuration (see
 `menu-definition` `buttons.*` config rows) — permission, price, player/console commands,
 close-on-click, and an optional sub-menu link. Once the framework starts the button action,
 the order is: debounce → button permission → resolve and authorise the sub-menu (if the
-button sets `open-menu`) → economy → close the current menu if requested or navigating →
+button sets `open-menu`) → check that every command exists (if the button has a `price` above 0)
+→ economy → close the current menu if requested or navigating →
 player commands → console commands → open the sub-menu if requested. Two distinct permission
 checks appear in that list: the BUTTON's own `permission` key, which gates clicking the button,
 and `MenuAccess#allowOpen` against the menu being ENTERED, which gates the navigation. **Every
 refusal precedes every irreversible effect**, which is why the sub-menu is resolved and judged
-before the charge. Commands can have irreversible effects, and each of the three refusals — button
-permission, sub-menu not found, sub-menu not permitted — is decided from state the click does not
-change. Before this was corrected, a button with a `price` and an `open-menu` charged for a
+before the charge. Commands can have irreversible effects, and each of the four refusals — button
+permission, sub-menu not found, sub-menu not permitted, command not found — is decided from state
+the click does not change. Before this was corrected, a button with a `price` and an `open-menu` charged for a
 navigation it then refused (`UltiKits/UltiMenu#20`). The debounce is deliberately outside that
 rule and stays first: consuming it on a refused click is what keeps a refusal from being
 spammable.
@@ -202,10 +203,19 @@ refuses the deposit or throws, the player is asked to contact an administrator. 
 before making a manual adjustment. The warning identifies the menu, button, player and command
 label without command arguments. Both `close-on-click` settings use this policy (#58).
 
+A click on a button with a `price` above 0 is refused before the charge if the server does not have one of
+its player or console commands (`UltiKits/UltiMenu#85`). Nothing is charged, no command runs, no sub-menu
+opens and the menu stays open. The player is told that the button is not available. The console logs one
+warning per refused click with the menu, button, player and missing command names, without arguments.
+The name is the first word of the command after its placeholders are expanded, and must match exactly,
+as it does when Paper runs it: `Say` and `/say` are not `say`. Aliases and names with a namespace, such as
+`minecraft:say`, count as existing. So does a command that its sender may not use. For this check,
+placeholders are expanded only when the command name itself contains one.
+
 If a command returns `false`, the console logs one warning with the menu, button, player and command
 label, and the remaining commands still run. The price is kept (`UltiKits/UltiMenu#85`). On Paper this
-covers a command that does not exist or that its sender may not use. Paper hides the result of a plugin
-command that ran, so a command that only refuses its sender, such as a player-only command sent from
+covers a command that its sender may not use and, on a free button, one that does not exist. Paper hides
+the result of a plugin command that ran, so a command that only refuses its sender, such as a player-only command sent from
 the console, is not logged.
 
 If unload rejects the command task for a button that keeps the menu open, no commands run.
@@ -244,7 +254,7 @@ already have succeeded.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultimenu.menu.button-click | Handle a click on a placed button: a per-GUI-instance click debounce (`click_cooldown_ms`, shared across every button in that open inventory, not per-button, and continued in a menu the click opens), a button-level permission check, then — for a button that sets `open-menu` — resolution of the target menu and the access check on it, and only then a Vault economy charge if `price` > 0, followed by the button's configured player commands (as the clicking player) and console commands (as console), with `{player}` substituted first, in the order listed. If a player task retires, only the next global tick can safely issue the refund. If unload prevents that tick or the fallback runs off the server thread, the log gives the account and amount for manual recovery. For a refund of skipped commands, the success and refusal logs say the commands did not run when the provider formats the amount normally. If formatting fails after a successful deposit, the log reports the refund and the formatting error. Commands run outside the inventory-click event and after the menu has closed when this button closes it. The sub-menu step sits where it does deliberately: every access refusal is decided before charging or dispatching commands (see this section's preamble) | gui | click a placed button inside an open custom menu | n/a | n/a | player | brief | CustomMenuGui#handleButtonClick |
+| ultimenu.menu.button-click | Handle a click on a placed button: a per-GUI-instance click debounce (`click_cooldown_ms`, shared across every button in that open inventory, not per-button, and continued in a menu the click opens), a button-level permission check, then — for a button that sets `open-menu` — resolution of the target menu and the access check on it, then, if `price` > 0, a check that all the button's commands exist, and only then a Vault economy charge, followed by the button's configured player commands (as the clicking player) and console commands (as console), with `{player}` substituted first, in the order listed. If a player task retires, only the next global tick can safely issue the refund. If unload prevents that tick or the fallback runs off the server thread, the log gives the account and amount for manual recovery. For a refund of skipped commands, the success and refusal logs say the commands did not run when the provider formats the amount normally. If formatting fails after a successful deposit, the log reports the refund and the formatting error. Commands run outside the inventory-click event and after the menu has closed when this button closes it. The sub-menu step sits where it does deliberately: every access refusal is decided before charging or dispatching commands (see this section's preamble) | gui | click a placed button inside an open custom menu | n/a | n/a | player | brief | CustomMenuGui#handleButtonClick |
 | ultimenu.menu.render | Show the menu's configured buttons in their declared slots, with `{player}`, optional PlaceholderAPI expansion, `&` color codes and legacy italics in names and lore, and custom model data when set. Without PlaceholderAPI, `%...%` tokens remain literal. Permissions are checked by the opening route before the screen is built | gui | open any menu (`/menu <name>`, `/menu open <name>`, or a bound item) | n/a | n/a | player | brief | MenuScreens#open, CustomMenuGui#build |
 | ultimenu.menu.submenu-open | `open-menu` closes the parent and opens the named menu after the button's configured commands. Navigation always closes the parent, regardless of the button's `close-on-click`. Like command and bound-item opening, it checks `ultikits.menu.use` and the destination's own `permission`, never the parent's. A missing or forbidden destination leaves the parent open and triggers neither charging nor commands | gui | click a button configured with `open-menu` | ultikits.menu.use (+ the sub-menu's `permission` when set) | n/a | player | detailed | CustomMenuGui#handleButtonClick |
 

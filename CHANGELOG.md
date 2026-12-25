@@ -5,7 +5,30 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [4.0.3] - 2026-12-25
+
+UltiMenu 4.0.3 requires UltiTools-API 7.8.0 or later. If you skipped any of the
+[3.0.0](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#300---2026-12-07),
+[4.0.0](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#400---2026-12-24),
+[4.0.1](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#401---2026-12-25) or
+[4.0.2](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#402---2026-12-25) releases, first read
+the changelog sections of the ones you skipped, in that order.
+
+UltiMenu 4.0.3 需要 UltiTools-API 7.8.0 或更高版本。如果你跳过了
+[3.0.0](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#300---2026-12-07)、
+[4.0.0](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#400---2026-12-24)、
+[4.0.1](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#401---2026-12-25) 或
+[4.0.2](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md#402---2026-12-25) 中的任何一版，
+请先按这个顺序阅读更新日志里跳过的那几节。
+
+### Changed
+
+- After `/menu reload`, a menu that a player already had open no longer runs its buttons, even if its file did not
+  change. A click charges nothing, closes the menu and asks the player to open it again.
+- 执行 `/menu reload` 后，玩家之前已经打开的菜单不再执行按钮，菜单文件没有改动也一样。点击时不扣款，菜单会关闭，并提示玩家重新打开。
+- If the menus are reloaded after a click was accepted, for example by one of the button's own commands, the commands
+  still run and the price is kept, but the button's sub-menu does not open. The player is asked to open the menu again.
+- 如果点击已经生效后菜单才重载（例如由按钮自己的命令触发），命令仍会执行，价格照收，但不再打开该按钮的子菜单，并提示玩家重新打开菜单。
 
 ### Fixed
 

@@ -34,7 +34,11 @@ class UltiMenuPlayerIT {
         join();
 
         everyExampleButtonWorksOnANewServer();
-        aMissingCommandIsLogged();
+        aMissingCommandIsRefusedBeforeTheCharge();
+        everyKindOfExistingCommandIsPaidFor();
+        aCommandThatThePlayerMayNotUseIsStillCharged();
+        aCommandWrittenAsOneLineRuns();
+        blankEntriesAreIgnored();
         commandsFollowReload();
         onlinePlayerPaysOnceAndGetsTheCommands();
         playerLeavingInTheTickOfTheClickIsRefunded();
@@ -63,24 +67,101 @@ class UltiMenuPlayerIT {
         await(() -> probe("status"), status -> !status.contains("- MenuProbeClient"));
     }
 
-    /** Paper's own return value for a command it does not know (UltiKits/UltiMenu#85). */
-    private void aMissingCommandIsLogged() throws IOException {
-        menu("control", "Paid control");
+    /** Paper's own command table decides what exists, before the charge (UltiKits/UltiMenu#85). */
+    private void aMissingCommandIsRefusedBeforeTheCharge() throws IOException {
+        // The command in front of the missing one must not run either.
+        var log = clickCommands(15, "say refund-marker", "nosuchcommand secret");
+        assertThat(log).doesNotContain(MARKER, "Account change", "secret");
+        assertThat(log.lines().filter(line -> line.contains("nosuchcommand"))).singleElement().asString()
+                .containsAnyOf("Button paid in menu control refused a click by MenuProbeClient: this server has no command"
+                        + " nosuchcommand.", "已拒绝玩家 MenuProbeClient 点击菜单 control 的按钮 paid：服务器上没有命令 nosuchcommand。");
+        assertThat(probe("balance")).isEqualTo("balance=100.0");
+        await(() -> probe("chat"), chat -> chat.contains("This button is not available right now.")
+                || chat.contains("这个按钮暂时不能用"));
+
+        // Paper matches the exact name: the free button shows that it runs neither of these, so refusing them is right.
+        log = clickCommands(0, "Say refund-marker", "/say refund-marker");
+        assertThat(log).doesNotContain(MARKER);
+        assertUnsuccessful(log, "Say");
+        assertUnsuccessful(log, "/say");
+        log = clickCommands(15, "Say refund-marker", "/say refund-marker");
+        assertThat(log).doesNotContain(MARKER, "Account change").containsAnyOf("no command Say, /say.", "没有命令 Say, /say。");
+    }
+
+    /** One command of every kind that Paper can dispatch. A single one taken for missing would refuse the click. */
+    private void everyKindOfExistingCommandIsPaidFor() throws IOException {
+        var log = clickCommands(15,
+                "minecraft:time query gametime", "time query gametime", // vanilla
+                "paper version", "bukkit:version Vault", "icanhasbukkit Vault", // Paper, Bukkit, a commands.yml alias
+                "papi version", "placeholderapi:papi version", // a plugin
+                "menuprobebrig", "menuprobealias", "ultimenupaperprobe:menuprobebrig", "MenuProbeUpper", // Brigadier
+                "ul help", "menu list", "ultitools:menu list", // UltiTools and one of its modules
+                "latershop", "ultimenu:latershop", // a menu's open-command
+                "  say   refund-marker");
+        assertThat(log).containsOnlyOnce(CHARGED).containsOnlyOnce(MARKER)
+                .doesNotContain("did not succeed", "未成功", "refused a click", "已拒绝玩家");
+        assertThat(probe("balance")).isEqualTo("balance=85.0");
+    }
+
+    /** The command exists, but the player has no permission for it: charged and logged, as before. */
+    private void aCommandThatThePlayerMayNotUseIsStillCharged() throws IOException {
+        var log = clickCommands("player", 15, "minecraft:say refund-marker", "menuprobebrig");
+        assertThat(log).containsOnlyOnce(CHARGED).doesNotContain(MARKER);
+        assertUnsuccessful(log, "minecraft:say");
+        assertThat(probe("balance")).isEqualTo("balance=85.0");
+    }
+
+    /** UltiKits/UltiMenu#90: used to charge and run nothing. */
+    private void aCommandWrittenAsOneLineRuns() throws IOException {
+        assertThat(clickButton(15, "console-commands: say refund-marker"))
+                .containsOnlyOnce(CHARGED).containsOnlyOnce(MARKER);
+        assertThat(probe("balance")).isEqualTo("balance=85.0");
+    }
+
+    private void blankEntriesAreIgnored() throws IOException {
+        var log = clickCommands(15, "say refund-marker", "", " ");
+        assertThat(log).containsOnlyOnce(CHARGED).containsOnlyOnce("Account change").containsOnlyOnce(MARKER)
+                .doesNotContain("[UltiTools-Menu]");
+        assertThat(probe("balance")).isEqualTo("balance=85.0");
+    }
+
+    private static void assertUnsuccessful(String log, String command) {
+        assertThat(log).containsAnyOf(
+                "Command " + command + " did not succeed for MenuProbeClient in menu control, button paid:",
+                "玩家 MenuProbeClient 在菜单 control 的按钮 paid 执行命令 " + command + " 未成功：");
+    }
+
+    private String clickCommands(int price, String... commands) throws IOException {
+        return clickCommands("console", price, commands);
+    }
+
+    private String clickCommands(String sender, int price, String... commands) throws IOException {
+        return clickButton(price, sender + "-commands: ['" + String.join("', '", commands) + "']");
+    }
+
+    /** Clicks a button with this commands line, and returns the log once anything it does has happened. */
+    private String clickButton(int price, String commands) throws IOException {
+        menu("control", "Paid control", "open-command: latershop\n");
         var file = server.directory().resolve("plugins/UltiTools/pluginConfig/UltiTools-Menu/menus/control.yml");
-        Files.writeString(file, Files.readString(file).replace("say refund-marker", "nosuchcommand secret"));
+        Files.writeString(file, Files.readString(file).replace("price: 15", "price: " + price)
+                .replace("console-commands: ['say refund-marker']", commands));
         server.console("menu reload");
         probe("economy accept");
-        open("control", "Paid control");
+        probe("chat");
+        // Leave the open menu first: its buttons are the ones it was opened with.
+        show("refund", "Refund probe");
+        show("control", "Paid control");
         int start = log().length();
         probe("click");
-        await(() -> logSince(start), text -> text.lines().anyMatch(line -> !line.contains("secret")
-                && (line.contains("Command nosuchcommand did not succeed for MenuProbeClient in menu control, button paid:")
-                || line.contains("玩家 MenuProbeClient 在菜单 control 的按钮 paid 执行命令 nosuchcommand 未成功："))));
-        assertThat(probe("balance")).isEqualTo("balance=85.0");
+        // Every console step takes at least one tick; the click and its commands need two.
+        for (int step = 0; step < 10; step++) {
+            assertThat(probe("status")).as("the menu stays open").contains("screen=Paid control");
+        }
+        var log = logSince(start);
         menu("control", "Paid control");
         server.console("menu reload");
-        // Leave the open menu, whose buttons are the ones it was opened with.
-        open("refund", "Refund probe");
+        show("refund", "Refund probe");
+        return log;
     }
 
     private void commandsFollowReload() throws IOException {
@@ -178,6 +259,12 @@ class UltiMenuPlayerIT {
 
     private void open(String menu, String title) {
         probe("command menu " + menu);
+        await(() -> probe("status"), status -> status.contains("screen=" + title));
+    }
+
+    /** Like {@link #open}, but without a chat packet: Paper kicks a player who sends many commands. */
+    private void show(String menu, String title) {
+        probe("perform menu " + menu);
         await(() -> probe("status"), status -> status.contains("screen=" + title));
     }
 

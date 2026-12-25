@@ -10,6 +10,8 @@ import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.ui.UiService;
+import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -39,6 +41,10 @@ public final class MenuPaperProbe extends JavaPlugin {
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(new MenuPaperProbeRefund(this, MenuPaperProbeClient::channelOpen), this);
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
+            event.registrar().register(Commands.literal("menuprobebrig").executes(call -> 1).build(), List.of("menuprobealias"));
+            event.registrar().register(Commands.literal("MenuProbeUpper").executes(call -> 1).build());
+        });
     }
 
     @Override

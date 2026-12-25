@@ -562,6 +562,8 @@ class MenuGridTest {
         String command = label + separator + "secret";
         // MockBukkit splits only on ASCII spaces, so register the raw input to reach the throwing handler.
         registerFailingCommand(server, command);
+        // Paper looks up the bare name, so the bare name must exist too (UltiKits/UltiMenu#85).
+        registerFailingCommand(server, label);
         button.setConsoleCommands(List.of(command));
         menu.getButtons().put("reward", button);
 
@@ -637,9 +639,13 @@ class MenuGridTest {
         }
     }
 
-    /** UltiKits/UltiMenu#85: the price is kept, but the operator can see which button is misconfigured. */
+    /**
+     * UltiKits/UltiMenu#85: a command that exists and only then reports a failure keeps the price. A free
+     * button is never refused, whether or not its command exists.
+     */
     @ParameterizedTest
-    @CsvSource({"player,true,15,en", "console,true,15,en", "player,false,15,en", "console,false,0,en", "console,true,15,zh"})
+    @CsvSource({"player,true,15,en", "console,true,15,en", "player,false,15,en", "console,true,15,zh",
+            "console,false,0,en", "player,true,0,en"})
     void aCommandThatReturnsFalseIsLoggedAndNotRefunded(String sender, boolean close, int price, String language,
                                                        ServerMock server) {
         MenuTestLog.language("auto", language);
@@ -648,12 +654,8 @@ class MenuGridTest {
         registerEconomy(server, balance);
         var player = server.addPlayer();
         var menu = menu();
-        var button = button(4, close);
-        button.setId("reward");
-        button.setPrice(price);
-        var commands = List.of("nosuchcommand secret", counterLabel);
-        button.setPlayerCommands(sender.equals("player") ? commands : List.of());
-        button.setConsoleCommands(sender.equals("console") ? commands : List.of());
+        String label = price > 0 ? registerUnsuccessfulCommand(server) : "nosuchcommand";
+        var button = commandButton(sender, List.of(label + " secret", counterLabel), close, price);
         menu.getButtons().put("reward", button);
 
         try (var log = new MenuTestLog()) {
@@ -663,14 +665,206 @@ class MenuGridTest {
             click(server, player, 4, ClickType.RIGHT);
             time.advanceTicks(5);
             assertThat(log.messages(Level.WARNING)).containsExactly(language.equals("en")
-                    ? "Command nosuchcommand did not succeed for " + player.getName() + " in menu click-grid, button reward:"
+                    ? "Command " + label + " did not succeed for " + player.getName() + " in menu click-grid, button reward:"
                             + " it does not exist, its sender may not use it, or it reported a failure."
-                    : "玩家 " + player.getName() + " 在菜单 click-grid 的按钮 reward 执行命令 nosuchcommand 未成功："
+                    : "玩家 " + player.getName() + " 在菜单 click-grid 的按钮 reward 执行命令 " + label + " 未成功："
                             + "命令不存在、执行者无权使用，或命令报告失败。");
             assertThat(executions).as("the next command still runs").hasValue(1);
             assertThat(balance).hasValue(100 - price);
             assertThat(deposits).hasValue(0);
         }
+    }
+
+    /** UltiKits/UltiMenu#85: nothing is charged and nothing runs, even when only the last command is missing. */
+    @ParameterizedTest
+    @CsvSource({"player,true,false,en", "console,true,false,en", "player,false,false,en", "console,false,false,zh",
+            "console,true,true,en", "split,true,false,en"})
+    void aPaidButtonWithAMissingCommandIsRefusedBeforeTheCharge(String sender, boolean close, boolean submenu,
+                                                                String language, ServerMock server) {
+        MenuTestLog.language("auto", language);
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(100);
+        var withdrawals = registerEconomy(server, balance);
+        var player = server.addPlayer();
+        player.setLocale(Locale.forLanguageTag(language));
+        var menu = menu();
+        var button = commandButton(sender, List.of(counterLabel, "nosuchcommand secret"), close, 15);
+        if (submenu) {
+            var child = menu();
+            child.setFileName("child");
+            child.setTitle("Child");
+            ((MenuFixtures) service).menus = Map.of("child", child);
+            player.addAttachment(server.getPluginManager().getPlugin("UltiTools"))
+                    .setPermission(MenuAccess.BASE_PERMISSION, true);
+            button.setOpenMenu("child");
+        }
+        menu.getButtons().put("reward", button);
+        var working = commandButton("console", List.of(counterLabel), false, 15);
+        working.setPosition(5);
+        menu.getButtons().put("working", working);
+
+        try (var log = new MenuTestLog()) {
+            var clock = new AtomicLong(TimeUnit.SECONDS.toNanos(10));
+            var gui = new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, service, 300,
+                    clock::get);
+            var session = gui.show();
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+
+            assertThat(withdrawals).hasValue(0);
+            assertThat(deposits).hasValue(0);
+            assertThat(balance).hasValue(100);
+            assertThat(executions).as("the command before the missing one").hasValue(0);
+            assertThat(session.isOpen()).as("the menu stays open and no sub-menu opens").isTrue();
+            assertThat(log.messages(Level.WARNING)).containsExactly(language.equals("en")
+                    ? "Button reward in menu click-grid refused a click by " + player.getName() + ": this server has no"
+                            + " command nosuchcommand. Nothing was charged and none of the button's commands ran. Check"
+                            + " the spelling and capital letters, that the plugin is installed, and that the command"
+                            + " has no extra / in front."
+                    : "已拒绝玩家 " + player.getName() + " 点击菜单 click-grid 的按钮 reward：服务器上没有命令 nosuchcommand。"
+                            + "未扣款，也没有执行该按钮的任何命令。请检查拼写和大小写、对应插件是否已安装，以及命令前是否多写了 /。");
+            new MessageAssertions(messages).assertMessage(player, messages.key("menu.error.button_unavailable"));
+            assertThat(player.nextComponentMessage()).isNull();
+
+            clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(301));
+            click(server, player, 5, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(executions).as("the refusal does not lock the menu").hasValue(1);
+            assertThat(balance).hasValue(85);
+        }
+    }
+
+    /** The name is looked up exactly as Paper dispatches it: placeholders expanded, spaces trimmed, any / kept. */
+    @ParameterizedTest
+    @CsvSource({"'  %s   argument',true", "menutest:%s,true", "/%s,false", "{player}%s,true", "x{player}%s,false"})
+    void theCheckedNameIsTheOneThatIsDispatched(String pattern, boolean exists, ServerMock server) {
+        registerCounter(server);
+        var balance = new AtomicInteger(100);
+        registerEconomy(server, balance);
+        var player = server.addPlayer();
+        server.getCommandMap().register("menutest", counterCommand(
+                (player.getName() + counterLabel).toLowerCase(Locale.ROOT), new AtomicInteger()));
+        player.setName(player.getName().toLowerCase(Locale.ROOT));
+        var menu = menu();
+        menu.getButtons().put("reward", commandButton("console", List.of(pattern.formatted(counterLabel)), false, 15));
+        screens.open(player, menu, service);
+        var time = new TestTime(server);
+        time.advanceTicks(1);
+        click(server, player, 4, ClickType.RIGHT);
+        time.advanceTicks(5);
+        assertThat(balance).hasValue(exists ? 85 : 100);
+    }
+
+    /** Blank entries are not commands, whether they are written blank or a placeholder leaves nothing. */
+    @ParameterizedTest
+    @CsvSource({"player,true,15", "console,false,15", "console,true,0"})
+    void blankEntriesAreIgnored(String sender, boolean close, int price, ServerMock server) {
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(100);
+        var withdrawals = registerEconomy(server, balance);
+        var player = server.addPlayer();
+        var menu = menu();
+        menu.getButtons().put("reward", commandButton(sender,
+                List.of(counterLabel, "", " \u00a0", "%blank%", counterLabel), close, price));
+        try (var placeholders = mockStatic(PlaceholderAPI.class); var log = new MenuTestLog()) {
+            placeholders.when(() -> PlaceholderAPI.setPlaceholders(any(Player.class), anyString()))
+                    .thenAnswer(call -> call.<String>getArgument(1).replace("%blank%", ""));
+            screens.open(player, menu, service);
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(executions).hasValue(2);
+            assertThat(withdrawals).hasValue(price > 0 ? 1 : 0);
+            assertThat(deposits).hasValue(0);
+            assertThat(balance).hasValue(100 - price);
+            assertThat(log.messages(Level.WARNING)).isEmpty();
+        }
+    }
+
+    /** A placeholder that gives another result each time must not swap the checked command for one that is missing. */
+    @Test
+    void aCommandNamedByAPlaceholderRunsAsChecked(ServerMock server) {
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(100);
+        registerEconomy(server, balance);
+        var player = server.addPlayer();
+        var menu = menu();
+        menu.getButtons().put("reward", commandButton("console", List.of("%name% argument"), false, 15));
+        try (var placeholders = mockStatic(PlaceholderAPI.class); var log = new MenuTestLog()) {
+            var calls = new AtomicInteger();
+            placeholders.when(() -> PlaceholderAPI.setPlaceholders(any(Player.class), anyString()))
+                    .thenAnswer(call -> {
+                        String text = call.getArgument(1);
+                        return text.contains("%name%") ? text.replace("%name%",
+                                calls.getAndIncrement() == 0 ? counterLabel : "nosuchcommand") : text;
+                    });
+            screens.open(player, menu, service);
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(calls).hasValue(1);
+            assertThat(executions).hasValue(1);
+            assertThat(balance).hasValue(85);
+            assertThat(log.messages(Level.WARNING)).isEmpty();
+        }
+    }
+
+    /** Placeholders in the arguments can have effects of their own: a refused click must not trigger them. */
+    @Test
+    void theCheckDoesNotExpandArguments(ServerMock server) {
+        registerCounter(server);
+        registerEconomy(server, new AtomicInteger(100));
+        var player = server.addPlayer();
+        var menu = menu();
+        menu.getButtons().put("reward", commandButton("console",
+                List.of(counterLabel + " %effect%", "nosuchcommand"), false, 15));
+        try (var placeholders = mockStatic(PlaceholderAPI.class)) {
+            var expanded = new ArrayList<String>();
+            placeholders.when(() -> PlaceholderAPI.setPlaceholders(any(Player.class), anyString()))
+                    .thenAnswer(call -> {
+                        expanded.add(call.getArgument(1));
+                        return call.getArgument(1);
+                    });
+            screens.open(player, menu, service);
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(expanded).noneMatch(text -> text.contains("%effect%"));
+        }
+        new MessageAssertions(messages).assertMessage(player, messages.key("menu.error.button_unavailable"));
+    }
+
+    private ButtonDefinition commandButton(String sender, List<String> commands, boolean close, int price) {
+        var button = button(4, close);
+        button.setId("reward");
+        button.setPrice(price);
+        button.setPlayerCommands(switch (sender) {
+            case "player" -> commands;
+            case "split" -> commands.subList(0, 1);
+            default -> List.of();
+        });
+        button.setConsoleCommands(switch (sender) {
+            case "console" -> commands;
+            case "split" -> commands.subList(1, commands.size());
+            default -> List.of();
+        });
+        return button;
+    }
+
+    private static String registerUnsuccessfulCommand(ServerMock server) {
+        String label = "falsemenu" + COMMAND_IDS.incrementAndGet();
+        assertThat(server.getCommandMap().register("menutest", new Command(label) {
+            @Override
+            public boolean execute(CommandSender sender, String command, String[] arguments) {
+                return false;
+            }
+        })).isTrue();
+        return label;
     }
 
     @Test
@@ -1508,15 +1702,18 @@ class MenuGridTest {
     private AtomicInteger registerCounter(ServerMock server) {
         AtomicInteger executions = new AtomicInteger();
         counterLabel = "countmenuclick" + COMMAND_IDS.incrementAndGet();
-        Command counter = new Command(counterLabel) {
+        assertThat(server.getCommandMap().register("menutest", counterCommand(counterLabel, executions))).isTrue();
+        return executions;
+    }
+
+    private static Command counterCommand(String label, AtomicInteger executions) {
+        return new Command(label) {
             @Override
-            public boolean execute(CommandSender sender, String label, String[] arguments) {
+            public boolean execute(CommandSender sender, String command, String[] arguments) {
                 executions.incrementAndGet();
                 return true;
             }
         };
-        assertThat(server.getCommandMap().register("menutest", counter)).isTrue();
-        return executions;
     }
 
     private static MenuDefinition menu() {

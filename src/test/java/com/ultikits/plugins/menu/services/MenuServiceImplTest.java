@@ -134,6 +134,55 @@ class MenuServiceImplTest {
                 + " (expected a plain number, without quotes, currency signs or thousands separators)");
     }
 
+    /** UltiKits/UltiMenu#90: one line of text used to be read as no commands at all. */
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
+            "give {player} diamond 1|give {player} diamond 1", "\"say Rules: be nice\"|say Rules: be nice",
+            "[say one, 'say two', 123]|say one;say two;123", "[say one, null]|say one",
+            "\"\"|``", "' '|``", "[]|``", "null|``"})
+    void commandsAreAListOrOneLineOfText(String written, String expected) throws IOException {
+        for (String key : List.of("player-commands", "console-commands")) {
+            var button = commandButton(key, written);
+            var commands = key.startsWith("player") ? button.getPlayerCommands() : button.getConsoleCommands();
+            assertThat(commands).as(key).isEqualTo(expected.isEmpty() ? List.of() : List.of(expected.split(";")));
+        }
+        assertThat(log.messages(Level.WARNING)).isEmpty();
+    }
+
+    /** UltiKits/UltiMenu#90: anything else is reported, and its button cannot charge for nothing. */
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
+            "123", "true", "{say: hello}", "{}", "[say one, say Rules: be nice]", "[[say one]]", "\"say one\\nsay two\""})
+    void commandsOfAnotherTypeSkipTheButton(String written) throws IOException {
+        for (String key : List.of("player-commands", "console-commands")) {
+            assertThat(commandButton(key, written)).as(key).isNull();
+        }
+        assertThat(log.messages(Level.WARNING)).containsExactly(
+                skipped("player-commands"), skipped("console-commands"));
+    }
+
+    private static String skipped(String key) {
+        return "Skipping button bad in shop.yml: " + key + " must be a list of commands or one line of text."
+                + " Put quotes around a command that contains a colon followed by a space";
+    }
+
+    private ButtonDefinition commandButton(String key, String written) throws IOException {
+        writeMenuYaml("shop.yml", """
+                title: Shop
+                size: 9
+                buttons:
+                  bad:
+                    item: PAPER
+                    position: 1
+                    price: 15
+                    %s: %s
+                  good: {item: BOOK, position: 2, price: 500}
+                """.formatted(key, written));
+        service.reload();
+        assertThat(service.getMenu("shop").getButtons()).containsKey("good");
+        return service.getMenu("shop").getButtons().get("bad");
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {"price: 500|500", "price: 99.5|99.5", "price: 1e3|1000", "price: 0|0", "price:|0", "name: Free|0",
             "price: -5|-5"})

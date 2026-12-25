@@ -69,6 +69,14 @@ UltiMenu 4.0.2 需要 UltiTools-API 7.8.0 或更高版本。如果你跳过了
   请给整条命令加引号。以前这样的条目会被直接丢掉，没有警告（#90）。
 - Blank entries in a button's command list are now ignored.
 - 按钮命令列表里的空白条目现在会被忽略。
+- Values of the wrong type in a menu file used to be ignored without a warning. The console now names the file, the key,
+  the value as written and, for a button, the button. This covers `size`, `close-on-click` and `custom-model-data`
+  in quotes, such as `size: "54"`; `lore` that is not a list, or that has an entry with an unquoted colon followed by a
+  space; and buttons whose settings are not written as a block below their name. The menu still loads with the same
+  defaults as before. The warning about `size` also gives the positions that remain valid (#91).
+- 菜单文件里类型不对的值，以前会被忽略且没有警告。现在控制台会写明文件、键名、原来写的值，按钮上的键还会写明是哪个按钮。
+  包括：给 `size`、`close-on-click`、`custom-model-data` 加了引号，例如 `size: "54"`；`lore` 不是列表，或其中一行有冒号加空格却没加引号；
+  按钮的设置没有缩进写在名称下面。菜单照常加载，使用的默认值与以前相同。`size` 的警告还会写明哪些位置仍然有效（#91）。
 
 ## [4.0.1] - 2026-12-25
 

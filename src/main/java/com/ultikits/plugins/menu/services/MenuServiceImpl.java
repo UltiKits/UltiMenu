@@ -187,6 +187,12 @@ public class MenuServiceImpl implements MenuService {
             return null;
         }
 
+        Object rawSize = config.get("size");
+        if (rawSize != null && !(rawSize instanceof Number)) {
+            logger.warn(serverText("menu.log.invalid_size_type", Arg.string("value", written(rawSize)),
+                    Arg.string("file", file.getName()), Arg.number("size", size), Arg.number("max", size - 1)));
+        }
+
         MenuDefinition menu = new MenuDefinition();
         menu.setSize(size);
         menu.setTitle(config.getString("title"));
@@ -220,6 +226,11 @@ public class MenuServiceImpl implements MenuService {
         if (buttonsSection != null) {
             Map<String, ButtonDefinition> buttons = new HashMap<>();
             for (String buttonId : buttonsSection.getKeys(false)) {
+                if (!buttonsSection.isConfigurationSection(buttonId)) {
+                    logger.warn(serverText("menu.log.invalid_button", Arg.string("button", buttonId),
+                            Arg.string("file", file.getName()), Arg.string("value", written(buttonsSection.get(buttonId)))));
+                    continue;
+                }
                 ButtonDefinition button = parseButton(buttonsSection.getConfigurationSection(buttonId),
                         buttonId, file.getName(), size);
                 if (button != null) {
@@ -228,6 +239,11 @@ public class MenuServiceImpl implements MenuService {
             }
             menu.setButtons(buttons);
         } else {
+            Object rawButtons = config.get("buttons");
+            if (!isEmpty(rawButtons)) {
+                logger.warn(serverText("menu.log.invalid_buttons", Arg.string("value", written(rawButtons)),
+                        Arg.string("file", file.getName())));
+            }
             menu.setButtons(new HashMap<>());
         }
 
@@ -312,6 +328,20 @@ public class MenuServiceImpl implements MenuService {
             return null;
         }
 
+        // The typed getters below return the default for a value of another type, such as a quoted number,
+        // without a word. Keep that default, but say so (UltiKits/UltiMenu#91).
+        Object rawClose = section.get("close-on-click");
+        if (rawClose != null && !(rawClose instanceof Boolean)) {
+            logger.warn(serverText("menu.log.invalid_close_on_click", ignored(rawClose, buttonId, fileName)));
+        }
+        Object rawModel = section.get("custom-model-data");
+        if (rawModel != null && !(rawModel instanceof Number)) {
+            logger.warn(serverText("menu.log.invalid_custom_model_data", ignored(rawModel, buttonId, fileName)));
+        }
+        for (Object line : ignoredLore(section.get("lore"))) {
+            logger.warn(serverText("menu.log.invalid_lore", ignored(line, buttonId, fileName)));
+        }
+
         ButtonDefinition button = new ButtonDefinition();
         button.setId(buttonId);
         button.setItem(material);
@@ -327,6 +357,24 @@ public class MenuServiceImpl implements MenuService {
         button.setCustomModelData(section.getInt("custom-model-data", 0));
 
         return button;
+    }
+
+    private static Arg[] ignored(Object value, String buttonId, String fileName) {
+        return new Arg[] {Arg.string("value", written(value)), Arg.string("button", buttonId), Arg.string("file", fileName)};
+    }
+
+    /** What {@code getStringList} drops: a value that is not a list, or the entries that are not plain text. */
+    private static List<?> ignoredLore(Object raw) {
+        if (raw instanceof List<?> lines) {
+            return lines.stream().filter(line -> line != null
+                    && !(line instanceof String || line instanceof Number || line instanceof Boolean)).toList();
+        }
+        return isEmpty(raw) ? List.of() : List.of(raw);
+    }
+
+    private static boolean isEmpty(Object value) {
+        return value == null || value instanceof String text && text.isBlank()
+                || value instanceof List<?> list && list.isEmpty();
     }
 
     /**
@@ -355,6 +403,9 @@ public class MenuServiceImpl implements MenuService {
 
     /** Shows text in quotes, so that {@code "11"} can be told from {@code 11} (UltiKits/UltiMenu#86). */
     private static String written(Object value) {
+        if (value instanceof ConfigurationSection section) {
+            return section.getValues(false).toString();
+        }
         return value instanceof String ? "\"" + value + "\"" : String.valueOf(value);
     }
 

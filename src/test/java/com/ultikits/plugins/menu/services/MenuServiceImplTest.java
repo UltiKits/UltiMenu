@@ -134,6 +134,89 @@ class MenuServiceImplTest {
                 + " (expected a plain number, without quotes, currency signs or thousands separators)");
     }
 
+    /** UltiKits/UltiMenu#91: the default is still used, but no longer without a word. */
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {"\"54\"|\"54\"", "true|true", "[54]|[54]", "\"\"|\"\""})
+    void aSizeOfAnotherTypeIsReported(String written, String shown) throws IOException {
+        writeMenuYaml("shop.yml", """
+                title: Shop
+                size: %s
+                buttons:
+                  shown: {item: BOOK, position: 26}
+                  hidden: {item: PAPER, position: 27}
+                """.formatted(written));
+        service.reload();
+        assertThat(service.getMenu("shop").getSize()).isEqualTo(27);
+        assertThat(service.getMenu("shop").getButtons()).containsOnlyKeys("shown");
+        assertThat(log.messages(Level.WARNING)).containsExactly(
+                "Ignoring size " + shown + " in shop.yml (expected an integer, without quotes)."
+                        + " Using 27, so only positions 0-26 are valid",
+                "Skipping button hidden in shop.yml with position 27 (expected an integer in 0-26, without quotes)");
+    }
+
+    /** UltiKits/UltiMenu#91 */
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
+            "close-on-click: \"false\"|close-on-click \"false\"|true or false, without quotes). Using true",
+            "close-on-click: 0|close-on-click 0|true or false, without quotes). Using true",
+            "custom-model-data: \"7\"|custom-model-data \"7\"|an integer, without quotes). Using no custom model",
+            "custom-model-data: true|custom-model-data true|an integer, without quotes). Using no custom model"})
+    void aButtonValueOfAnotherTypeIsReported(String line, String shown, String expected) throws IOException {
+        var button = buttonWith(line);
+        assertThat(button.isCloseOnClick()).isTrue();
+        assertThat(button.getCustomModelData()).isZero();
+        assertThat(log.messages(Level.WARNING)).containsExactly(
+                "Ignoring " + shown + " of button button in shop.yml (expected " + expected);
+    }
+
+    /** UltiKits/UltiMenu#91: {@code getStringList} drops what it cannot read. */
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
+            "one line|\"one line\"|``", "12|12|``", "['A', Price: 100, 5]|{Price=100}|A;5", "{a: b}|{a=b}|``"})
+    void loreOfAnotherTypeIsReported(String written, String shown, String kept) throws IOException {
+        var button = buttonWith("lore: " + written);
+        assertThat(button.getLore()).isEqualTo(kept.isEmpty() ? List.of() : List.of(kept.split(";")));
+        assertThat(log.messages(Level.WARNING)).containsExactly("Ignoring lore " + shown + " of button button in shop.yml"
+                + " (expected a list of lines). Put quotes around a line that contains a colon followed by a space");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"close-on-click: false", "close-on-click:", "custom-model-data: 7", "custom-model-data: 7.0",
+            "custom-model-data: null", "lore: ['A', 5, true, null]", "lore: []", "lore: ''", "lore:"})
+    void readableButtonValuesAreNotReported(String line) throws IOException {
+        buttonWith(line);
+        assertThat(log.messages(Level.WARNING)).isEmpty();
+    }
+
+    private ButtonDefinition buttonWith(String line) throws IOException {
+        writeMenuYaml("shop.yml", """
+                title: Shop
+                size: 9
+                buttons:
+                  button:
+                    item: BOOK
+                    %s
+                """.formatted(line));
+        service.reload();
+        return service.getMenu("shop").getButtons().get("button");
+    }
+
+    /** UltiKits/UltiMenu#91: these left out all buttons, or one, without a word. */
+    @Test
+    void buttonsThatAreNotSectionsAreReported() throws IOException {
+        writeMenuYaml("list.yml", "size: 9\nbuttons: [{item: BOOK}]\n");
+        writeMenuYaml("one.yml", "size: 9\nbuttons:\n  bad: DIAMOND\n  good: {item: BOOK}\n");
+        writeMenuYaml("empty.yml", "size: 9\nbuttons: []\n");
+        service.reload();
+        assertThat(service.getMenu("list").getButtons()).isEmpty();
+        assertThat(service.getMenu("empty").getButtons()).isEmpty();
+        assertThat(service.getMenu("one").getButtons()).containsOnlyKeys("good");
+        assertThat(log.messages(Level.WARNING)).containsExactlyInAnyOrder(
+                "Ignoring buttons [{item=BOOK}] in list.yml (expected a name for each button, with its settings indented below it)",
+                "Skipping button bad in one.yml with value \"DIAMOND\" (expected its settings, such as item and position,"
+                        + " indented below its name)");
+    }
+
     /** UltiKits/UltiMenu#90: one line of text used to be read as no commands at all. */
     @ParameterizedTest
     @CsvSource(quoteCharacter = '`', delimiter = '|', value = {

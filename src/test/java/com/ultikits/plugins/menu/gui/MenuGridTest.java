@@ -757,6 +757,62 @@ class MenuGridTest {
         assertThat(balance).hasValue(exists ? 85 : 100);
     }
 
+    /** Blank entries are not commands, whether they are written blank or a placeholder leaves nothing. */
+    @ParameterizedTest
+    @CsvSource({"player,true,15", "console,false,15", "console,true,0"})
+    void blankEntriesAreIgnored(String sender, boolean close, int price, ServerMock server) {
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(100);
+        var withdrawals = registerEconomy(server, balance);
+        var player = server.addPlayer();
+        var menu = menu();
+        menu.getButtons().put("reward", commandButton(sender,
+                List.of(counterLabel, "", " \u00a0", "%blank%", counterLabel), close, price));
+        try (var placeholders = mockStatic(PlaceholderAPI.class); var log = new MenuTestLog()) {
+            placeholders.when(() -> PlaceholderAPI.setPlaceholders(any(Player.class), anyString()))
+                    .thenAnswer(call -> call.<String>getArgument(1).replace("%blank%", ""));
+            screens.open(player, menu, service);
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(executions).hasValue(2);
+            assertThat(withdrawals).hasValue(price > 0 ? 1 : 0);
+            assertThat(deposits).hasValue(0);
+            assertThat(balance).hasValue(100 - price);
+            assertThat(log.messages(Level.WARNING)).isEmpty();
+        }
+    }
+
+    /** A placeholder that gives another result each time must not swap the checked command for one that is missing. */
+    @Test
+    void aCommandNamedByAPlaceholderRunsAsChecked(ServerMock server) {
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(100);
+        registerEconomy(server, balance);
+        var player = server.addPlayer();
+        var menu = menu();
+        menu.getButtons().put("reward", commandButton("console", List.of("%name% argument"), false, 15));
+        try (var placeholders = mockStatic(PlaceholderAPI.class); var log = new MenuTestLog()) {
+            var calls = new AtomicInteger();
+            placeholders.when(() -> PlaceholderAPI.setPlaceholders(any(Player.class), anyString()))
+                    .thenAnswer(call -> {
+                        String text = call.getArgument(1);
+                        return text.contains("%name%") ? text.replace("%name%",
+                                calls.getAndIncrement() == 0 ? counterLabel : "nosuchcommand") : text;
+                    });
+            screens.open(player, menu, service);
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(calls).hasValue(1);
+            assertThat(executions).hasValue(1);
+            assertThat(balance).hasValue(85);
+            assertThat(log.messages(Level.WARNING)).isEmpty();
+        }
+    }
+
     /** Placeholders in the arguments can have effects of their own: a refused click must not trigger them. */
     @Test
     void theCheckDoesNotExpandArguments(ServerMock server) {

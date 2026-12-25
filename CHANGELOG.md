@@ -36,6 +36,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 按钮的 `player-commands` 或 `console-commands` 既不是列表也不是一行文字，或列表里有不是命令的条目时，现在会跳过该按钮，
   并在警告中写明文件、按钮和键名，免费按钮也一样。常见原因是命令里有冒号加空格，例如 `- say Rules: be nice`，
   请给整条命令加引号。以前这样的条目会被直接丢掉，没有警告（#90）。
+- Blank entries in a button's command list are now ignored.
+- 按钮命令列表里的空白条目现在会被忽略。
 
 ## [4.0.1] - 2026-12-25
 

@@ -38,6 +38,7 @@ class UltiMenuPlayerIT {
         everyKindOfExistingCommandIsPaidFor();
         aCommandThatThePlayerMayNotUseIsStillCharged();
         aCommandWrittenAsOneLineRuns();
+        blankEntriesAreIgnored();
         commandsFollowReload();
         onlinePlayerPaysOnceAndGetsTheCommands();
         playerLeavingInTheTickOfTheClickIsRefunded();
@@ -114,6 +115,13 @@ class UltiMenuPlayerIT {
     private void aCommandWrittenAsOneLineRuns() throws IOException {
         assertThat(clickButton(15, "console-commands: say refund-marker"))
                 .containsOnlyOnce(CHARGED).containsOnlyOnce(MARKER);
+        assertThat(probe("balance")).isEqualTo("balance=85.0");
+    }
+
+    private void blankEntriesAreIgnored() throws IOException {
+        var log = clickCommands(15, "say refund-marker", "", " ");
+        assertThat(log).containsOnlyOnce(CHARGED).containsOnlyOnce("Account change").containsOnlyOnce(MARKER)
+                .doesNotContain("[UltiTools-Menu]");
         assertThat(probe("balance")).isEqualTo("balance=85.0");
     }
 

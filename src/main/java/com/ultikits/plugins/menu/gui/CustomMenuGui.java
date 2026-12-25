@@ -233,8 +233,10 @@ public final class CustomMenuGui extends DeclarativeGui {
             }
         }
 
+        List<ButtonCommand> preparedPlayer = prepareCommands(button.getPlayerCommands());
+        List<ButtonCommand> preparedConsole = prepareCommands(button.getConsoleCommands());
         if (button.getPrice() > 0) {
-            List<String> missing = missingCommands(button);
+            List<String> missing = missingCommands(preparedPlayer, preparedConsole);
             if (!missing.isEmpty()) {
                 logger.warn(LegacyConfigText.plain(messages.render(messages.key("menu.log.command_missing"),
                         Audience.empty(), Arg.string("menu", menu.getFileName()), Arg.string("button", button.getId()),
@@ -249,8 +251,8 @@ public final class CustomMenuGui extends DeclarativeGui {
         }
         Charge charge = new Charge(player, button);
 
-        List<String> playerCommands = expandCommands(button.getPlayerCommands());
-        List<String> consoleCommands = expandCommands(button.getConsoleCommands());
+        List<String> playerCommands = expandCommands(preparedPlayer);
+        List<String> consoleCommands = expandCommands(preparedConsole);
         MenuDefinition nextMenu = target;
         if (target != null || button.isCloseOnClick()) {
             session.close();
@@ -318,26 +320,37 @@ public final class CustomMenuGui extends DeclarativeGui {
         }
     }
 
+    /** A configured command. The text is final if the command's name needed its placeholders expanded. */
+    private record ButtonCommand(String text, boolean expanded) {}
+
     /**
-     * The names of the button's commands that the server does not have (UltiKits/UltiMenu#85). Paper matches the
+     * Expands only the commands whose name contains a placeholder, once, so that the checked command is the one
+     * that runs. The others wait for the charge: a placeholder in the arguments may have effects of its own.
+     */
+    private List<ButtonCommand> prepareCommands(List<String> commands) {
+        return commands == null ? List.of() : commands.stream().filter(Objects::nonNull).map(command -> {
+            String name = label(command);
+            boolean expand = name.contains("%") || name.contains("{");
+            return new ButtonCommand(expand ? parsePlaceholders(viewer(), command) : command, expand);
+        }).toList();
+    }
+
+    /**
+     * The names of the commands that the server does not have (UltiKits/UltiMenu#85). Paper matches the
      * name exactly, so do not use {@code CommandMap.getCommand}: it lower-cases the name and would miss a
      * command registered with capitals. A command that exists but refuses its sender is not missing.
      */
-    private List<String> missingCommands(ButtonDefinition button) {
+    private static List<String> missingCommands(List<ButtonCommand> player, List<ButtonCommand> console) {
         var known = Bukkit.getCommandMap().getKnownCommands();
-        return Stream.of(button.getPlayerCommands(), button.getConsoleCommands())
-                .filter(Objects::nonNull).flatMap(List::stream).map(this::commandName)
+        return Stream.concat(player.stream(), console.stream()).map(command -> label(command.text()))
                 .filter(name -> !name.isEmpty() && !known.containsKey(name)).distinct().toList();
     }
 
-    /** Expands placeholders only when the name needs it: one in the arguments may have effects of its own. */
-    private String commandName(String command) {
-        String name = command == null ? "" : label(command);
-        return name.contains("%") || name.contains("{") ? label(parsePlaceholders(viewer(), command)) : name;
-    }
-
-    private List<String> expandCommands(List<String> commands) {
-        return commands == null ? List.of() : commands.stream().map(command -> parsePlaceholders(viewer(), command)).toList();
+    /** Leaves out blank entries: they are not commands. */
+    private List<String> expandCommands(List<ButtonCommand> commands) {
+        return commands.stream()
+                .map(command -> command.expanded() ? command.text() : parsePlaceholders(viewer(), command.text()))
+                .filter(command -> !label(command).isEmpty()).toList();
     }
 
     private void dispatch(List<String> playerCommands, List<String> consoleCommands, MenuDefinition nextMenu,

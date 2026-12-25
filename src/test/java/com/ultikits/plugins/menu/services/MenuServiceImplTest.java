@@ -177,8 +177,18 @@ class MenuServiceImplTest {
         var button = buttonWith("lore: " + written);
         assertThat(button.getLore()).isEqualTo(kept.isEmpty() ? List.of() : List.of(kept.split(";")));
         assertThat(log.messages(Level.WARNING)).containsExactly("Ignoring lore " + shown + " of button button in shop.yml"
-                + " (expected a list of lines). Put quotes around a line that contains a colon followed by a space");
+                + " (expected a list of lines). Put quotes around the whole line if it starts with &, contains a colon"
+                + " followed by a space, or is a date");
     }
+
+    /** A YAML alias can make a list contain itself. The menu still loads, whatever the warning shows. */
+    @Test
+    void loreThatContainsItselfDoesNotStopTheReload() throws IOException {
+        assertThat(buttonWith("lore: &lines [first, [*lines]]").getLore()).containsExactly("first");
+        assertThat(log.messages(Level.WARNING)).singleElement().asString()
+                .startsWith("Ignoring lore ... of button button in shop.yml");
+    }
+
 
     @ParameterizedTest
     @ValueSource(strings = {"close-on-click: false", "close-on-click:", "custom-model-data: 7", "custom-model-data: 7.0",

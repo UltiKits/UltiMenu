@@ -406,7 +406,12 @@ public class MenuServiceImpl implements MenuService {
         if (value instanceof ConfigurationSection section) {
             return section.getValues(false).toString();
         }
-        return value instanceof String ? "\"" + value + "\"" : String.valueOf(value);
+        try {
+            return value instanceof String ? "\"" + value + "\"" : String.valueOf(value);
+        } catch (StackOverflowError selfContaining) {
+            // A YAML alias can make a list contain itself.
+            return "...";
+        }
     }
 
     private String serverText(String key, Arg... args) {

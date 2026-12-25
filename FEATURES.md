@@ -267,7 +267,9 @@ the shipped `menus/example.yml`'s own values, which are also given per row for t
 they differ meaningfully.
 
 The shipped example is copied into a `menus/` folder the module creates on its first start, in the
-console's language: `fallback-language`, or `language` when that is `auto`. The jar ships `menus/en/example.yml` (title `Server Menu`) and
+console's language: `fallback-language`, or `language` when that is `auto`. When both
+are `auto`, the default, the framework goes by the server's system time zone: Chinese for `Asia/Shanghai`,
+`Asia/Urumqi`, `Asia/Hong_Kong`, `Asia/Macau` and their aliases, English for any other. The jar ships `menus/en/example.yml` (title `Server Menu`) and
 `menus/zh/example.yml` (title `服务器菜单`), which define the same menu apart from their text. A
 regional language such as `zh-CN` gets the example of its base language (`UltiKits/UltiMenu#83`), and a
 language with no example gets the English one. Every button in the example works without another plugin

@@ -15,6 +15,10 @@ import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import net.kyori.adventure.text.Component;
 import org.bukkit.command.CommandSender;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -105,6 +109,36 @@ class MenuCommandsTest {
             }
             assertThat(player.nextComponentMessage()).isNull();
         }
+    }
+
+    /** UltiKits/UltiMenu#98: a permission of the wrong type is reported, but must keep the menu and button closed. */
+    @ParameterizedTest
+    @ValueSource(strings = {"[menu.test.shop]", "{menu: test}", "[]", "{}", "2026-12-25", "&self [a, [*self]]"})
+    void aPermissionOfAnotherTypeStillRefusesPlayers(String permission, ServerMock server) throws IOException {
+        createMenu("closed", "title: Closed\nsize: 9\npermission: " + permission + "\n");
+        createMenu("shop", "title: Shop\nsize: 9\nbuttons:\n  button:\n    item: BOOK\n    position: 4\n    open-menu: target\n"
+                + "    permission: " + permission + "\n");
+        createMenu("target", "title: Target\nsize: 9\n");
+        service.reload();
+        var time = new TestTime(server);
+        var player = server.addPlayer();
+        var grants = player.addAttachment(server.getPluginManager().getPlugin("UltiTools"));
+        grants.setPermission(MenuAccess.BASE_PERMISSION, true);
+        grants.setPermission("menu.test.shop", true);
+        var previous = player.getOpenInventory().getTopInventory();
+
+        commands.onOpen(player, "closed");
+        time.advanceTicks(1);
+        expect(player, "menu.error.no_permission_open");
+        assertThat(player.getOpenInventory().getTopInventory()).isSameAs(previous);
+
+        commands.onOpen(player, "shop");
+        time.advanceTicks(1);
+        server.getPluginManager().callEvent(new InventoryClickEvent(player.getOpenInventory(),
+                InventoryType.SlotType.CONTAINER, 4, ClickType.LEFT, InventoryAction.PICKUP_ALL));
+        time.advanceTicks(3);
+        expect(player, "menu.error.no_permission_button");
+        assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isEqualTo("Shop");
     }
 
     @Test

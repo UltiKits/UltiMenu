@@ -37,6 +37,8 @@ menu.log.invalid_custom_model_data: "Ignoring custom-model-data <value> of butto
 menu.log.invalid_lore: "Ignoring lore <value> of button <button> in <file> (expected a list of lines). Put quotes around the whole line if it starts with &, contains a colon followed by a space, or is a date"
 menu.log.invalid_buttons: "Ignoring buttons <value> in <file> (expected a name for each button, with its settings indented below it)"
 menu.log.invalid_button: "Skipping button <button> in <file> with value <value> (expected its settings, such as item and position, indented below its name)"
+menu.log.invalid_text: "Using <key> <value> in <file> as text (expected one line of text). Put it in quotes on one line"
+menu.log.invalid_button_text: "Using <key> <value> of button <button> in <file> as text (expected one line of text). Put it in quotes on one line"
 menu.log.invalid_size: "Invalid menu size <size> in <file> (must be 9-54 and multiple of 9)"
 menu.log.removed_command_key: "UltiMenu: '<key>' in <file> no longer has any effect and can be deleted from the file -- a menu is opened with /menu <name>, /menu open <name>, a bound item or another menu's open-menu button, and no command was ever registered from this key; dedicated commands require explicitly setting 'open-command' (UltiKits/UltiMenu#23, UltiKits/UltiMenu#12)."
 menu.log.button_no_item: "Button <button> in <file> has no item specified, skipping"

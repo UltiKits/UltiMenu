@@ -195,8 +195,8 @@ public class MenuServiceImpl implements MenuService {
 
         MenuDefinition menu = new MenuDefinition();
         menu.setSize(size);
-        menu.setTitle(config.getString("title"));
-        menu.setPermission(config.getString("permission"));
+        menu.setTitle(text(config, "title", null, file.getName()));
+        menu.setPermission(text(config, "permission", null, file.getName()));
         Object command = config.get("open-command");
         if (command != null && !"".equals(command)) {
             if (command instanceof String && ((String) command).matches("[a-zA-Z][a-zA-Z0-9_-]{0,31}")) {
@@ -218,8 +218,8 @@ public class MenuServiceImpl implements MenuService {
             }
         }
 
-        menu.setBindName(config.getString("bind-name"));
-        menu.setBindLore(config.getString("bind-lore"));
+        menu.setBindName(text(config, "bind-name", null, file.getName()));
+        menu.setBindLore(text(config, "bind-lore", null, file.getName()));
 
         // Parse buttons
         ConfigurationSection buttonsSection = config.getConfigurationSection("buttons");
@@ -346,14 +346,14 @@ public class MenuServiceImpl implements MenuService {
         button.setId(buttonId);
         button.setItem(material);
         button.setPosition(position);
-        button.setName(section.getString("name"));
+        button.setName(text(section, "name", buttonId, fileName));
         button.setLore(section.getStringList("lore"));
         button.setPlayerCommands(playerCommands);
         button.setConsoleCommands(consoleCommands);
         button.setPrice(price.doubleValue());
-        button.setOpenMenu(section.getString("open-menu"));
+        button.setOpenMenu(text(section, "open-menu", buttonId, fileName));
         button.setCloseOnClick(section.getBoolean("close-on-click", true));
-        button.setPermission(section.getString("permission"));
+        button.setPermission(text(section, "permission", buttonId, fileName));
         button.setCustomModelData(section.getInt("custom-model-data", 0));
 
         return button;
@@ -363,11 +363,35 @@ public class MenuServiceImpl implements MenuService {
         return new Arg[] {Arg.string("value", written(value)), Arg.string("button", buttonId), Arg.string("file", fileName)};
     }
 
+    /**
+     * Reads one line of text. {@code getString} turns any value into text without a word, so report a list, a block
+     * or a date. The converted text is still used: reading it as unset would open a restricted menu or button to
+     * everyone, or let any item of the bound type open the menu (UltiKits/UltiMenu#98).
+     */
+    @Nullable
+    private String text(ConfigurationSection section, String key, @Nullable String buttonId, String fileName) {
+        Object raw = section.get(key);
+        if (raw == null || isPlainText(raw)) {
+            return section.getString(key);
+        }
+        if (buttonId == null) {
+            logger.warn(serverText("menu.log.invalid_text", Arg.string("key", key),
+                    Arg.string("value", written(raw)), Arg.string("file", fileName)));
+        } else {
+            logger.warn(serverText("menu.log.invalid_button_text", Arg.string("key", key),
+                    Arg.string("value", written(raw)), Arg.string("button", buttonId), Arg.string("file", fileName)));
+        }
+        return written(raw);
+    }
+
+    private static boolean isPlainText(Object value) {
+        return value instanceof String || value instanceof Number || value instanceof Boolean;
+    }
+
     /** What {@code getStringList} drops: a value that is not a list, or the entries that are not plain text. */
     private static List<?> ignoredLore(Object raw) {
         if (raw instanceof List<?> lines) {
-            return lines.stream().filter(line -> line != null
-                    && !(line instanceof String || line instanceof Number || line instanceof Boolean)).toList();
+            return lines.stream().filter(line -> line != null && !isPlainText(line)).toList();
         }
         return isEmpty(raw) ? List.of() : List.of(raw);
     }
@@ -403,10 +427,10 @@ public class MenuServiceImpl implements MenuService {
 
     /** Shows text in quotes, so that {@code "11"} can be told from {@code 11} (UltiKits/UltiMenu#86). */
     private static String written(Object value) {
-        if (value instanceof ConfigurationSection section) {
-            return section.getValues(false).toString();
-        }
         try {
+            if (value instanceof ConfigurationSection section) {
+                return section.getValues(false).toString();
+            }
             return value instanceof String ? "\"" + value + "\"" : String.valueOf(value);
         } catch (StackOverflowError selfContaining) {
             // A YAML alias can make a list contain itself.

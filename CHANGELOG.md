@@ -33,12 +33,11 @@ UltiMenu 4.0.1 需要 UltiTools-API 7.8.0 或更高版本。从 3.0.0 以前的�
 - When a button's command does not exist or its sender may not use it, the console now logs a warning that names the
   menu, the button, the player and the command. The server does not tell the module when a command runs but refuses
   its sender, such as a player-only command sent from the console, so that case logs no warning. No warning
-  therefore does not mean that the command succeeded. The price is still charged and not refunded; whether it should be is
-  still open in #85.
+  therefore does not mean that the command succeeded. The price is still charged and not refunded; whether it
+  should be is still open in #85.
 - 按钮的命令不存在或执行者无权使用时，控制台现在会记录警告，写明菜单、按钮、玩家和命令。命令已经执行、
   但自己拒绝执行者时（例如由控制台执行仅玩家可用的命令），服务器不会告诉模块，因此没有警告；没有警告不等于命令成功。
-  仍然照常扣款且不退款；是否应当退款
-  尚未决定，见 #85。
+  仍然照常扣款且不退款；是否应当退款尚未决定，见 #85。
 
 ### Fixed
 

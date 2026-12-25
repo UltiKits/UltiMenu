@@ -54,8 +54,12 @@ class UltiMenuServerIT {
             assertThat(server.console(label)).containsAnyOf("Only players can open menus!", "只有玩家才能打开菜单！");
         }
 
-        Files.writeString(fixture, "title: Paper smoke fixture\nsize: 9\n");
+        Files.writeString(fixture, "title: Paper smoke fixture\nsize: \"9\"\n");
         assertThat(server.console("menu reload")).containsAnyOf("Reloaded 2 menus", "已重新加载 2 个菜单");
+        // The menu still loads, with the default size (UltiKits/UltiMenu#91).
+        assertThat(Files.readString(server.consoleLog())).containsAnyOf(
+                "Ignoring size \"9\" in fixture.yml (expected an integer, without quotes). Using 27, so only positions 0-26 are valid",
+                "忽略 fixture.yml 中的 size，值 \"9\" 应为整数，不加引号。改用 27，因此只有位置 0-26 有效");
         for (var label : new String[]{"menupaperfixture", "ultimenu:menupaperfixture"}) {
             assertThatThrownBy(() -> server.assertCommandRegistered(label)).isInstanceOf(AssertionError.class)
                     .hasMessageContaining("no registered root command label '" + label + "'");

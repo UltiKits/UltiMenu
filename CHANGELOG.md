@@ -18,7 +18,10 @@ the changelog sections of the ones you skipped, in that order.
 - **Commands that never ran may start to run.** A `player-commands` or `console-commands` value written as one line
   of text, not as a list, used to be ignored. It now runs when a player clicks the button.
 - **Some buttons may disappear from the menu, free ones included.** A button whose commands are written in a form that
-  cannot be read is now skipped. The console names the file, the button and the key when menus load.
+  cannot be read is now skipped. The most common cause is a list entry that contains a colon followed by a space and
+  has no quotes around it. The console names the file, the button and the key when menus load.
+- **A button with a `price` may stop working if one of its commands does not exist.** The price used to be taken and the
+  other commands still ran. The whole click is now refused: nothing is charged and none of the commands run.
 
 UltiMenu 4.0.2 需要 UltiTools-API 7.8.0 或更高版本。如果你跳过了
 [3.0.0](https://github.com/UltiKits/UltiMenu/blob/v4.0.2/CHANGELOG.md#300---2026-12-07)、
@@ -30,7 +33,10 @@ UltiMenu 4.0.2 需要 UltiTools-API 7.8.0 或更高版本。如果你跳过了
 
 - **以前没有生效的命令可能会开始执行。** `player-commands` 或 `console-commands` 写成一行文字而不是列表时，以前会被忽略，
   现在玩家点击按钮就会执行。
-- **有些按钮可能会从菜单里消失，包括免费的。** 命令的写法无法识别时，现在会跳过该按钮。加载菜单时，控制台会写明文件、按钮和键名。
+- **有些按钮可能会从菜单里消失，包括免费的。** 命令的写法无法识别时，现在会跳过该按钮；最常见的原因是列表里的
+  命令含有冒号加空格，又没有加引号。加载菜单时，控制台会写明文件、按钮和键名。
+- **带 `price` 的按钮如果有一条命令不存在，可能会不能用。** 以前会扣款，其余命令照常执行；现在整次点击都会被拒绝，
+  不扣款，也不执行任何命令。
 
 ### Changed
 
@@ -42,11 +48,13 @@ UltiMenu 4.0.2 需要 UltiTools-API 7.8.0 或更高版本。如果你跳过了
 - 带 `price` 的按钮现在会在扣款前检查它的所有命令是否存在。只要有一条在服务器上不存在，这次点击就会被拒绝：
   不扣款，不执行该按钮的任何命令，不打开子菜单，当前菜单保持打开。玩家会收到按钮暂时不能用的提示，控制台写明菜单、按钮、
   玩家和不存在的命令。4.0.1 会照常扣款，只记录警告。命令拼错、插件没装、大小写不对、前面多写了 `/`，都算不存在（#85）。
-- A command that exists, but that its sender may not use or that reports a failure, still costs the price, is not
-  refunded and logs the same warning as before. The 4.0.1 notes left open whether it should be refunded; this is now
-  settled. Free buttons are not checked for missing commands (#85).
-- 命令存在、但执行者无权使用或命令报告失败时，仍然照常扣款且不退款，并记录与以前相同的警告。4.0.1 的更新日志说是否退款尚未决定，
-  现在就此定下。免费按钮不检查命令是否存在（#85）。
+- A command that exists, but that its sender may not use or that reports a failure, still costs the price and is not
+  refunded. The 4.0.1 notes left open whether it should be refunded; this is now settled. Warnings for such commands
+  have not changed: when a command runs but refuses its sender, such as a player-only command sent from the console,
+  the server does not tell the module, so no warning is logged. Free buttons are not checked for missing commands (#85).
+- 命令存在、但执行者无权使用或命令报告失败时，仍然照常扣款且不退款。4.0.1 的更新日志说是否退款尚未决定，现在就此定下。
+  这类命令的警告没有变化：命令已经执行、但自己拒绝执行者时（例如由控制台执行仅玩家可用的命令），服务器不会告诉模块，因此没有警告。
+  免费按钮不检查命令是否存在（#85）。
 - `player-commands` and `console-commands` now accept one line of text as a single command, such as
   `console-commands: "give {player} diamond 1"`. Such a line used to be ignored without a warning, and a button with a
   `price` still took the money (#90).

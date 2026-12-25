@@ -37,6 +37,7 @@ class UltiMenuPlayerIT {
         aMissingCommandIsRefusedBeforeTheCharge();
         everyKindOfExistingCommandIsPaidFor();
         aCommandThatThePlayerMayNotUseIsStillCharged();
+        aCommandWrittenAsOneLineRuns();
         commandsFollowReload();
         onlinePlayerPaysOnceAndGetsTheCommands();
         playerLeavingInTheTickOfTheClickIsRefunded();
@@ -109,6 +110,13 @@ class UltiMenuPlayerIT {
         assertThat(probe("balance")).isEqualTo("balance=85.0");
     }
 
+    /** UltiKits/UltiMenu#90: used to charge and run nothing. */
+    private void aCommandWrittenAsOneLineRuns() throws IOException {
+        assertThat(clickButton(15, "console-commands: say refund-marker"))
+                .containsOnlyOnce(CHARGED).containsOnlyOnce(MARKER);
+        assertThat(probe("balance")).isEqualTo("balance=85.0");
+    }
+
     private static void assertUnsuccessful(String log, String command) {
         assertThat(log).containsAnyOf(
                 "Command " + command + " did not succeed for MenuProbeClient in menu control, button paid:",
@@ -119,13 +127,16 @@ class UltiMenuPlayerIT {
         return clickCommands("console", price, commands);
     }
 
-    /** Clicks a button with these commands, and returns the log once anything it does has happened. */
     private String clickCommands(String sender, int price, String... commands) throws IOException {
+        return clickButton(price, sender + "-commands: ['" + String.join("', '", commands) + "']");
+    }
+
+    /** Clicks a button with this commands line, and returns the log once anything it does has happened. */
+    private String clickButton(int price, String commands) throws IOException {
         menu("control", "Paid control", "open-command: latershop\n");
         var file = server.directory().resolve("plugins/UltiTools/pluginConfig/UltiTools-Menu/menus/control.yml");
         Files.writeString(file, Files.readString(file).replace("price: 15", "price: " + price)
-                .replace("console-commands: ['say refund-marker']",
-                        sender + "-commands: ['" + String.join("', '", commands) + "']"));
+                .replace("console-commands: ['say refund-marker']", commands));
         server.console("menu reload");
         probe("economy accept");
         probe("chat");

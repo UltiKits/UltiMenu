@@ -306,14 +306,20 @@ public class MenuServiceImpl implements MenuService {
             return null;
         }
 
+        List<String> playerCommands = parseCommands(section, "player-commands", buttonId, fileName);
+        List<String> consoleCommands = parseCommands(section, "console-commands", buttonId, fileName);
+        if (playerCommands == null || consoleCommands == null) {
+            return null;
+        }
+
         ButtonDefinition button = new ButtonDefinition();
         button.setId(buttonId);
         button.setItem(material);
         button.setPosition(position);
         button.setName(section.getString("name"));
         button.setLore(section.getStringList("lore"));
-        button.setPlayerCommands(section.getStringList("player-commands"));
-        button.setConsoleCommands(section.getStringList("console-commands"));
+        button.setPlayerCommands(playerCommands);
+        button.setConsoleCommands(consoleCommands);
         button.setPrice(price.doubleValue());
         button.setOpenMenu(section.getString("open-menu"));
         button.setCloseOnClick(section.getBoolean("close-on-click", true));
@@ -321,6 +327,30 @@ public class MenuServiceImpl implements MenuService {
         button.setCustomModelData(section.getInt("custom-model-data", 0));
 
         return button;
+    }
+
+    /**
+     * Reads a list of commands, or one line of text as a single command. {@code getStringList} drops what it
+     * cannot read without a word, so the button would charge and run nothing (UltiKits/UltiMenu#90).
+     *
+     * @return the commands, or null if the value was reported as unusable
+     */
+    @Nullable
+    private List<String> parseCommands(ConfigurationSection section, String key, String buttonId, String fileName) {
+        Object raw = section.get(key);
+        if (raw == null || raw instanceof String blank && blank.isBlank()) {
+            return List.of();
+        }
+        if (raw instanceof String line && line.strip().lines().count() == 1) {
+            return List.of(line);
+        }
+        List<String> commands = section.getStringList(key);
+        if (raw instanceof List<?> list && commands.size() == list.stream().filter(Objects::nonNull).count()) {
+            return commands;
+        }
+        logger.warn(serverText("menu.log.invalid_commands", Arg.string("button", buttonId),
+                Arg.string("file", fileName), Arg.string("key", key)));
+        return null;
     }
 
     /** Shows text in quotes, so that {@code "11"} can be told from {@code 11} (UltiKits/UltiMenu#86). */

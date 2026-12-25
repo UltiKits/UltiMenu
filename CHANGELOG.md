@@ -22,6 +22,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   have not changed (#85).
 - 4.0.1 更新日志里「是否应当退款尚未决定」的问题就此定下：命令存在、但执行者无权使用或命令报告失败时，仍然照常扣款且不退款，
   并记录与以前相同的警告。免费按钮没有变化（#85）。
+- `player-commands` and `console-commands` now accept one line of text as a single command, such as
+  `console-commands: "give {player} diamond 1"`. Such a line used to be ignored without a warning, and a button with a
+  `price` still took the money. **Commands written this way, which never ran before, really run after you upgrade.**
+  Check your menu files for them first (#90).
+- `player-commands` 和 `console-commands` 现在可以直接写一行文字，当作一条命令，例如
+  `console-commands: "give {player} diamond 1"`。以前这样写会被忽略且没有警告，带 `price` 的按钮照样扣款。
+  **以前写成一行、没有生效的命令，升级后会真的执行**，请先检查菜单文件里有没有这样的写法（#90）。
+- A button whose `player-commands` or `console-commands` is neither a list nor one line of text, or whose list has an
+  entry that is not a command, is now skipped with a warning that names the file, the button and the key. Free buttons
+  are skipped too. A common cause is a command that contains a colon followed by a space, such as
+  `- say Rules: be nice`: put quotes around the whole command. Such entries used to be dropped without a warning (#90).
+- 按钮的 `player-commands` 或 `console-commands` 既不是列表也不是一行文字，或列表里有不是命令的条目时，现在会跳过该按钮，
+  并在警告中写明文件、按钮和键名，免费按钮也一样。常见原因是命令里有冒号加空格，例如 `- say Rules: be nice`，
+  请给整条命令加引号。以前这样的条目会被直接丢掉，没有警告（#90）。
 
 ## [4.0.1] - 2026-12-25
 

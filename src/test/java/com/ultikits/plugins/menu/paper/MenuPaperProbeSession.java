@@ -38,13 +38,14 @@ final class MenuPaperProbeSession {
                 yield "permitted";
             }
             case "status" -> client.status() + " online=" + (Bukkit.getPlayerExact(MenuPaperProbeClient.NAME) != null);
+            case "chat" -> "chat=" + client.chat();
             case "offers" -> "offers=" + client.offers(arguments[1]);
             case "command" -> {
                 client.command(String.join(" ", Arrays.copyOfRange(arguments, 1, arguments.length)));
                 yield "sent";
             }
             case "click" -> {
-                client.click(4);
+                client.click(arguments.length > 1 ? Integer.parseInt(arguments[1]) : 4);
                 yield "sent";
             }
             case "unload-after-charge" -> {

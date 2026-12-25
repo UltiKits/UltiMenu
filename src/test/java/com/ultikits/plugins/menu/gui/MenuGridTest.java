@@ -637,6 +637,42 @@ class MenuGridTest {
         }
     }
 
+    /** UltiKits/UltiMenu#85: the price is kept, but the operator can see which button is misconfigured. */
+    @ParameterizedTest
+    @CsvSource({"player,true,15,en", "console,true,15,en", "player,false,15,en", "console,false,0,en", "console,true,15,zh"})
+    void aCommandThatReturnsFalseIsLoggedAndNotRefunded(String sender, boolean close, int price, String language,
+                                                       ServerMock server) {
+        MenuTestLog.language("auto", language);
+        var executions = registerCounter(server);
+        var balance = new AtomicInteger(100);
+        registerEconomy(server, balance);
+        var player = server.addPlayer();
+        var menu = menu();
+        var button = button(4, close);
+        button.setId("reward");
+        button.setPrice(price);
+        var commands = List.of("nosuchcommand secret", counterLabel);
+        button.setPlayerCommands(sender.equals("player") ? commands : List.of());
+        button.setConsoleCommands(sender.equals("console") ? commands : List.of());
+        menu.getButtons().put("reward", button);
+
+        try (var log = new MenuTestLog()) {
+            screens.open(player, menu, service);
+            var time = new TestTime(server);
+            time.advanceTicks(1);
+            click(server, player, 4, ClickType.RIGHT);
+            time.advanceTicks(5);
+            assertThat(log.messages(Level.WARNING)).containsExactly(language.equals("en")
+                    ? "Command nosuchcommand did not succeed for " + player.getName() + " in menu click-grid, button reward:"
+                            + " it does not exist, its sender may not use it, or it reported a failure."
+                    : "玩家 " + player.getName() + " 在菜单 click-grid 的按钮 reward 执行命令 nosuchcommand 未成功："
+                            + "命令不存在、执行者无权使用，或命令报告失败。");
+            assertThat(executions).as("the next command still runs").hasValue(1);
+            assertThat(balance).hasValue(100 - price);
+            assertThat(deposits).hasValue(0);
+        }
+    }
+
     @Test
     void invalidSlotsDoNotHideValidButtons(ServerMock server) {
         var player = server.addPlayer();

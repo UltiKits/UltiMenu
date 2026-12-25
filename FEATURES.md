@@ -144,7 +144,7 @@ tree gives an exact literal such as `list` priority over the argument node.
 | ultimenu.menu.list | List every loaded menu's file name and (color-translated) title | command | `/menu list` | ultikits.menu.use | both | player | brief | MenuCommands#onList |
 | ultimenu.menu.open | Open a named menu by its file-stem name, refusing a console sender before doing any work (the command returns the framework's standard player-only reply) | command | `/menu open <name>` | ultikits.menu.use | player | player | brief | MenuCommands#onOpen |
 | ultimenu.menu.quick-open | Shorthand for `ultimenu.menu.open`: open a named menu directly as `/menu <name>`. Both routes are reachable from the console only to preserve their player-only refusals; neither suggests menu names there. This route sends the module's `Only players can open menus!` in English, rather than the framework's standard message; see `ultimenu.menu.quick-open.neg-console` in `UAT-CHECKLIST.md` | command | `/menu <name>` | ultikits.menu.use | both | player | brief | MenuCommands#onQuickOpen |
-| ultimenu.menu.reload | Reload every menu definition file from disk (see `ultimenu.config.menu-definition.*` below for what "definition" covers) and report the new menu count. Gated by TWO permission checks — see this row's own Permission cell for the mechanism split | command | `/menu reload` | ultikits.menu.use + ultikits.menu.admin (hand-checked, not framework-validated) | both | admin | brief | MenuCommands#onReload |
+| ultimenu.menu.reload | Reload every menu definition file from disk (see `ultimenu.config.menu-definition.*` below for what "definition" covers) and report the new menu count. Menus that players already have open no longer run their buttons (see `ultimenu.menu.button-click`). Gated by TWO permission checks — see this row's own Permission cell for the mechanism split | command | `/menu reload` | ultikits.menu.use + ultikits.menu.admin (hand-checked, not framework-validated) | both | admin | brief | MenuCommands#onReload |
 
 ## Dedicated Menu Commands
 
@@ -177,19 +177,25 @@ demonstration of the pixel evidence channel: nothing about
 carries its own click handler assembled from the button's own configuration (see the
 `menu-definition` `buttons.*` config rows) — permission, price, player/console commands,
 close-on-click, and an optional sub-menu link. Once the framework starts the button action,
-the order is: debounce → button permission → resolve and authorise the sub-menu (if the
+the order is: debounce → the menu is still the loaded one → button permission → resolve and authorise the sub-menu (if the
 button sets `open-menu`) → check that every command exists (if the button has a `price` above 0)
 → economy → close the current menu if requested or navigating →
 player commands → console commands → open the sub-menu if requested. Two distinct permission
 checks appear in that list: the BUTTON's own `permission` key, which gates clicking the button,
 and `MenuAccess#allowOpen` against the menu being ENTERED, which gates the navigation. **Every
 refusal precedes every irreversible effect**, which is why the sub-menu is resolved and judged
-before the charge. Commands can have irreversible effects, and each of the four refusals — button
-permission, sub-menu not found, sub-menu not permitted, command not found — is decided from state
+before the charge. Commands can have irreversible effects, and each of the five refusals — menus
+reloaded since this one was opened, button permission, sub-menu not found, sub-menu not permitted, command not found — is decided from state
 the click does not change. Before this was corrected, a button with a `price` and an `open-menu` charged for a
 navigation it then refused (`UltiKits/UltiMenu#20`). The debounce is deliberately outside that
 rule and stays first: consuming it on a refused click is what keeps a refusal from being
 spammable.
+
+Every load of the menu files (`/menu reload`) creates new menu definitions. A click in a menu opened before that
+is refused, whether or not its file changed or still exists: nothing is charged, no command runs, no sub-menu opens,
+the menu closes and the player is asked to open it again. A click that was charged before the reload still
+runs its commands once and is not refunded. If its sub-menu was reloaded in the meantime, for example by one of
+those commands, the sub-menu does not open and the player gets the same message.
 
 If the economy provider returns `null` for a formatted price, the deduction and insufficient
 balance notices and the offline refund log show the numeric amount (for example, `15.0`).
@@ -255,9 +261,9 @@ already have succeeded.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultimenu.menu.button-click | Handle a click on a placed button: a per-GUI-instance click debounce (`click_cooldown_ms`, shared across every button in that open inventory, not per-button, and continued in a menu the click opens), a button-level permission check, then — for a button that sets `open-menu` — resolution of the target menu and the access check on it, then, if `price` > 0, a check that all the button's commands exist, and only then a Vault economy charge, followed by the button's configured player commands (as the clicking player) and console commands (as console), with `{player}` substituted first, in the order listed. If a player task retires, only the next global tick can safely issue the refund. If unload prevents that tick or the fallback runs off the server thread, the log gives the account and amount for manual recovery. For a refund of skipped commands, the success and refusal logs say the commands did not run when the provider formats the amount normally. If formatting fails after a successful deposit, the log reports the refund and the formatting error. Commands run outside the inventory-click event and after the menu has closed when this button closes it. The sub-menu step sits where it does deliberately: every access refusal is decided before charging or dispatching commands (see this section's preamble) | gui | click a placed button inside an open custom menu | n/a | n/a | player | brief | CustomMenuGui#handleButtonClick |
+| ultimenu.menu.button-click | Handle a click on a placed button: a per-GUI-instance click debounce (`click_cooldown_ms`, shared across every button in that open inventory, not per-button, and continued in a menu the click opens), a check that the menus were not reloaded since this one was opened, a button-level permission check, then — for a button that sets `open-menu` — resolution of the target menu and the access check on it, then, if `price` > 0, a check that all the button's commands exist, and only then a Vault economy charge, followed by the button's configured player commands (as the clicking player) and console commands (as console), with `{player}` substituted first, in the order listed. If a player task retires, only the next global tick can safely issue the refund. If unload prevents that tick or the fallback runs off the server thread, the log gives the account and amount for manual recovery. For a refund of skipped commands, the success and refusal logs say the commands did not run when the provider formats the amount normally. If formatting fails after a successful deposit, the log reports the refund and the formatting error. Commands run outside the inventory-click event and after the menu has closed when this button closes it. The sub-menu step sits where it does deliberately: every access refusal is decided before charging or dispatching commands (see this section's preamble) | gui | click a placed button inside an open custom menu | n/a | n/a | player | brief | CustomMenuGui#handleButtonClick |
 | ultimenu.menu.render | Show the menu's configured buttons in their declared slots, with `{player}`, optional PlaceholderAPI expansion, `&` color codes and legacy italics in names and lore, and custom model data when set. Without PlaceholderAPI, `%...%` tokens remain literal. Permissions are checked by the opening route before the screen is built | gui | open any menu (`/menu <name>`, `/menu open <name>`, or a bound item) | n/a | n/a | player | brief | MenuScreens#open, CustomMenuGui#build |
-| ultimenu.menu.submenu-open | `open-menu` closes the parent and opens the named menu after the button's configured commands. Navigation always closes the parent, regardless of the button's `close-on-click`. Like command and bound-item opening, it checks `ultikits.menu.use` and the destination's own `permission`, never the parent's. A missing or forbidden destination leaves the parent open and triggers neither charging nor commands | gui | click a button configured with `open-menu` | ultikits.menu.use (+ the sub-menu's `permission` when set) | n/a | player | detailed | CustomMenuGui#handleButtonClick |
+| ultimenu.menu.submenu-open | `open-menu` closes the parent and opens the named menu after the button's configured commands. Navigation always closes the parent, regardless of the button's `close-on-click`. Like command and bound-item opening, it checks `ultikits.menu.use` and the destination's own `permission`, never the parent's. A missing or forbidden destination leaves the parent open and triggers neither charging nor commands. A destination reloaded after the click was accepted is not opened, and the player is asked to open the menu again | gui | click a button configured with `open-menu` | ultikits.menu.use (+ the sub-menu's `permission` when set) | n/a | player | detailed | CustomMenuGui#handleButtonClick |
 
 ## Configuration
 

@@ -65,6 +65,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -120,6 +121,7 @@ class MenuGridTest {
         nullPriceText = false;
         formatFailure = null;
         ((MenuFixtures) service).menus = Map.of();
+        ((MenuFixtures) service).shown.clear();
     }
 
     @AfterEach
@@ -146,7 +148,7 @@ class MenuGridTest {
         menu.getButtons().put("second", button(5, false));
         int configured = plugin.getConfig(MenuConfig.class).getClickCooldownMs();
         assertThat(configured).isEqualTo(300);
-        new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, service,
+        new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, showing(menu),
                 cooldown == 300 ? configured : cooldown, clock::get).open();
         TestTime time = new TestTime(server);
         time.advanceTicks(1);
@@ -358,6 +360,7 @@ class MenuGridTest {
         AtomicInteger withdrawals = registerEconomy(server, new AtomicInteger(100));
         PlayerMock player = server.addPlayer();
         MenuDefinition child = menu();
+        child.setFileName("child");
         child.setTitle("Child");
         ButtonDefinition paid = button(4, false);
         paid.setPrice(15);
@@ -413,7 +416,7 @@ class MenuGridTest {
         ButtonDefinition link = button(4, false);
         link.setPlayerCommands(List.of(command));
         parent.getButtons().put("link", link);
-        screens.open(player, parent, service);
+        screens.open(player, parent, showing(parent));
         TestTime time = new TestTime(server);
         time.advanceTicks(1);
 
@@ -457,6 +460,7 @@ class MenuGridTest {
         PlayerMock clicker = server.addPlayer();
         PlayerMock other = server.addPlayer();
         MenuDefinition target = menu();
+        target.setFileName("target");
         target.getButtons().put("button", button(4, false));
         String label = "openmenu" + COMMAND_IDS.incrementAndGet();
         server.getCommandMap().register("menutest", new Command(label) {
@@ -495,7 +499,7 @@ class MenuGridTest {
         int before = InventoryClickEvent.getHandlerList().getRegisteredListeners().length;
         TestTime time = new TestTime(server);
 
-        screens.open(player, parent, service);
+        screens.open(player, parent, showing(parent));
         time.advanceTicks(1);
         assertThat(InventoryClickEvent.getHandlerList().getRegisteredListeners()).hasSize(before + 1);
         click(server, player, 4, ClickType.RIGHT);
@@ -509,7 +513,7 @@ class MenuGridTest {
     }
 
     private CustomMenuGui gui(PlayerMock player, MenuDefinition menu, int cooldown, AtomicLong clock) {
-        return new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, service, cooldown, clock::get);
+        return new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, showing(menu), cooldown, clock::get);
     }
 
     /** Clicks with the clock at {@code millis} after the first second. */
@@ -532,7 +536,7 @@ class MenuGridTest {
         button.setPrice(15);
         menu.getButtons().put("button", button);
 
-        GridSession session = screens.open(player, menu, service);
+        GridSession session = screens.open(player, menu, showing(menu));
         TestTime time = new TestTime(server);
         time.advanceTicks(1);
         var view = player.getOpenInventory();
@@ -568,7 +572,7 @@ class MenuGridTest {
         menu.getButtons().put("reward", button);
 
         try (var log = new MenuTestLog()) {
-            screens.open(player, menu, service);
+            screens.open(player, menu, showing(menu));
             var time = new TestTime(server);
             time.advanceTicks(1);
             click(server, player, 4, ClickType.RIGHT);
@@ -614,7 +618,7 @@ class MenuGridTest {
         menu.getButtons().put("reward", button);
 
         try (var log = new MenuTestLog()) {
-            var session = screens.open(player, menu, service);
+            var session = screens.open(player, menu, showing(menu));
             var time = new TestTime(server);
             time.advanceTicks(1);
             click(server, player, 4, ClickType.RIGHT);
@@ -659,7 +663,7 @@ class MenuGridTest {
         menu.getButtons().put("reward", button);
 
         try (var log = new MenuTestLog()) {
-            screens.open(player, menu, service);
+            screens.open(player, menu, showing(menu));
             var time = new TestTime(server);
             time.advanceTicks(1);
             click(server, player, 4, ClickType.RIGHT);
@@ -705,7 +709,7 @@ class MenuGridTest {
 
         try (var log = new MenuTestLog()) {
             var clock = new AtomicLong(TimeUnit.SECONDS.toNanos(10));
-            var gui = new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, service, 300,
+            var gui = new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, showing(menu), 300,
                     clock::get);
             var session = gui.show();
             var time = new TestTime(server);
@@ -749,7 +753,7 @@ class MenuGridTest {
         player.setName(player.getName().toLowerCase(Locale.ROOT));
         var menu = menu();
         menu.getButtons().put("reward", commandButton("console", List.of(pattern.formatted(counterLabel)), false, 15));
-        screens.open(player, menu, service);
+        screens.open(player, menu, showing(menu));
         var time = new TestTime(server);
         time.advanceTicks(1);
         click(server, player, 4, ClickType.RIGHT);
@@ -771,7 +775,7 @@ class MenuGridTest {
         try (var placeholders = mockStatic(PlaceholderAPI.class); var log = new MenuTestLog()) {
             placeholders.when(() -> PlaceholderAPI.setPlaceholders(any(Player.class), anyString()))
                     .thenAnswer(call -> call.<String>getArgument(1).replace("%blank%", ""));
-            screens.open(player, menu, service);
+            screens.open(player, menu, showing(menu));
             var time = new TestTime(server);
             time.advanceTicks(1);
             click(server, player, 4, ClickType.RIGHT);
@@ -801,7 +805,7 @@ class MenuGridTest {
                         return text.contains("%name%") ? text.replace("%name%",
                                 calls.getAndIncrement() == 0 ? counterLabel : "nosuchcommand") : text;
                     });
-            screens.open(player, menu, service);
+            screens.open(player, menu, showing(menu));
             var time = new TestTime(server);
             time.advanceTicks(1);
             click(server, player, 4, ClickType.RIGHT);
@@ -829,7 +833,7 @@ class MenuGridTest {
                         expanded.add(call.getArgument(1));
                         return call.getArgument(1);
                     });
-            screens.open(player, menu, service);
+            screens.open(player, menu, showing(menu));
             var time = new TestTime(server);
             time.advanceTicks(1);
             click(server, player, 4, ClickType.RIGHT);
@@ -874,7 +878,7 @@ class MenuGridTest {
         menu.getButtons().put("low", button(-1, false));
         menu.getButtons().put("valid", button(4, false));
         menu.getButtons().put("high", button(menu.getSize(), false));
-        screens.open(player, menu, service);
+        screens.open(player, menu, showing(menu));
         new TestTime(server).advanceTicks(1);
         assertThat(player.getOpenInventory().getTopInventory().getItem(4).getType()).isEqualTo(Material.DIAMOND);
     }
@@ -891,7 +895,7 @@ class MenuGridTest {
         var paid = button(4, false);
         paid.setPrice(15);
         menu.getButtons().put("paid", paid);
-        screens.open(player, menu, service);
+        screens.open(player, menu, showing(menu));
         var time = new TestTime(server);
         time.advanceTicks(1);
 
@@ -917,7 +921,7 @@ class MenuGridTest {
         menu.getButtons().put("button", button);
 
         try (var log = new MenuTestLog()) {
-            GridSession session = screens.open(player, menu, service);
+            GridSession session = screens.open(player, menu, showing(menu));
             TestTime time = new TestTime(server);
             time.advanceTicks(1);
             assertThat(click(server, player, 4, ClickType.RIGHT).isCancelled()).isTrue();
@@ -981,7 +985,7 @@ class MenuGridTest {
         };
 
         try (var log = new MenuTestLog()) {
-            new CustomMenuGui(ui, clickScheduler, messages, plugin.getLogger(), player, menu, service, 200).open();
+            new CustomMenuGui(ui, clickScheduler, messages, plugin.getLogger(), player, menu, showing(menu), 200).open();
             TestTime time = new TestTime(server);
             time.advanceTicks(1);
             assertThat(click(server, player, 4, ClickType.RIGHT).isCancelled()).isTrue();
@@ -1024,7 +1028,7 @@ class MenuGridTest {
         menu.getButtons().put("button", button);
 
         try (var log = new MenuTestLog()) {
-            screens.open(player, menu, service);
+            screens.open(player, menu, showing(menu));
             TestTime time = new TestTime(server);
             time.advanceTicks(1);
             click(server, player, 4, ClickType.RIGHT);
@@ -1057,7 +1061,7 @@ class MenuGridTest {
         menu.getButtons().put("button", button);
 
         try (var log = new MenuTestLog()) {
-            screens.open(player, menu, service);
+            screens.open(player, menu, showing(menu));
             TestTime time = new TestTime(server);
             time.advanceTicks(1);
             click(server, player, 4, ClickType.RIGHT);
@@ -1085,7 +1089,7 @@ class MenuGridTest {
         menu.getButtons().put("button", button(4, false));
 
         try (var log = new MenuTestLog()) {
-            screens.open(player, menu, service);
+            screens.open(player, menu, showing(menu));
             TestTime time = new TestTime(server);
             time.advanceTicks(1);
             click(server, player, 4, ClickType.RIGHT);
@@ -1131,7 +1135,7 @@ class MenuGridTest {
                 });
 
         try (var log = new MenuTestLog()) {
-            new CustomMenuGui(ui, clickScheduler, messages, plugin.getLogger(), player, menu, service, 200).open();
+            new CustomMenuGui(ui, clickScheduler, messages, plugin.getLogger(), player, menu, showing(menu), 200).open();
             TestTime time = new TestTime(server);
             time.advanceTicks(1);
             click(server, player, 4, ClickType.RIGHT);
@@ -1203,7 +1207,7 @@ class MenuGridTest {
                 });
 
         try (var log = new MenuTestLog()) {
-            new CustomMenuGui(ui, clickScheduler, messages, plugin.getLogger(), player, menu, service, 200).open();
+            new CustomMenuGui(ui, clickScheduler, messages, plugin.getLogger(), player, menu, showing(menu), 200).open();
             TestTime time = new TestTime(server);
             time.advanceTicks(1);
             click(server, player, 4, ClickType.RIGHT);
@@ -1230,7 +1234,7 @@ class MenuGridTest {
         var button = button(4, false);
         button.setPrice(15);
         menu.getButtons().put("paid", button);
-        screens.open(player, menu, service);
+        screens.open(player, menu, showing(menu));
         var time = new TestTime(server);
         time.advanceTicks(1);
 
@@ -1258,7 +1262,7 @@ class MenuGridTest {
         menu.getButtons().put("button", button);
 
         try (var log = new MenuTestLog()) {
-            screens.open(player, menu, service);
+            screens.open(player, menu, showing(menu));
             TestTime time = new TestTime(server);
             time.advanceTicks(1);
             click(server, player, 4, ClickType.RIGHT);
@@ -1297,7 +1301,7 @@ class MenuGridTest {
         button.setPrice(15);
         button.setPermission("menutest.private");
         menu.getButtons().put("button", button);
-        var session = screens.open(player, menu, service);
+        var session = screens.open(player, menu, showing(menu));
         TestTime time = new TestTime(server);
         time.advanceTicks(1);
         assertThat(player.hasPermission("menutest.private")).isFalse();
@@ -1324,7 +1328,7 @@ class MenuGridTest {
         var paid = button(4, true);
         paid.setPrice(15);
         menu.getButtons().put("paid", paid);
-        var session = screens.open(player, menu, service);
+        var session = screens.open(player, menu, showing(menu));
         var time = new TestTime(server);
         time.advanceTicks(1);
         click(server, player, 4, ClickType.LEFT);
@@ -1349,7 +1353,7 @@ class MenuGridTest {
         var paid = button(4, true);
         paid.setPrice(15);
         menu.getButtons().put("paid", paid);
-        screens.open(player, menu, service);
+        screens.open(player, menu, showing(menu));
         var time = new TestTime(server);
         time.advanceTicks(1);
 
@@ -1390,7 +1394,7 @@ class MenuGridTest {
         paid.setPrice(15);
         paid.setOpenMenu("child");
         menu.getButtons().put("target", paid);
-        var session = screens.open(player, menu, service);
+        var session = screens.open(player, menu, showing(menu));
         var time = new TestTime(server);
         time.advanceTicks(1);
         click(server, player, 4, ClickType.LEFT);
@@ -1433,7 +1437,7 @@ class MenuGridTest {
         free.setConsoleCommands(null);
         menu.getButtons().put("free", free);
         assertThat(EconomyUtils.isAvailable()).isFalse();
-        var session = screens.open(player, menu, service);
+        var session = screens.open(player, menu, showing(menu));
         var time = new TestTime(server);
         time.advanceTicks(1);
         click(server, player, 4, ClickType.LEFT);
@@ -1460,7 +1464,7 @@ class MenuGridTest {
                 assertThat(arguments).containsExactly(player.getName(), player.getName());
                 audiences.add(sender instanceof PlayerMock ? "player" : "console");
                 if (sender instanceof PlayerMock) {
-                    screens.open(player, other, service);
+                    screens.open(player, other, showing(other));
                 }
                 return true;
             }
@@ -1473,7 +1477,7 @@ class MenuGridTest {
         button.setPlayerCommands(commands);
         button.setConsoleCommands(commands);
         menu.getButtons().put("click", button);
-        var session = screens.open(player, menu, service);
+        var session = screens.open(player, menu, showing(menu));
         var time = new TestTime(server);
         time.advanceTicks(1);
         click(server, player, 4, ClickType.LEFT);
@@ -1495,7 +1499,7 @@ class MenuGridTest {
         icon.setCustomModelData(17);
         menu.getButtons().put("rendered", icon);
         menu.getButtons().put("skipped", null);
-        screens.open(player, menu, service);
+        screens.open(player, menu, showing(menu));
         new TestTime(server).advanceTicks(1);
         var view = player.getOpenInventory();
         assertThat(LegacyConfigText.plain(view.title())).isEqualTo("Welcome Steve");
@@ -1535,7 +1539,7 @@ class MenuGridTest {
             placeholders.when(() -> PlaceholderAPI.setPlaceholders(any(Player.class), anyString()))
                     .thenAnswer(invocation -> replacer.apply(invocation.getArgument(1), invocation.getArgument(0),
                             identifier -> expansion.getIdentifier().equals(identifier) ? expansion : null));
-            var gui = new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, service, 200);
+            var gui = new CustomMenuGui(ui, scheduler, messages, plugin.getLogger(), player, menu, showing(menu), 200);
             var tree = (Container) gui.build(BuildContext.root(player, "rendered_icons", 1));
             var rendered = tree.getChildren().stream().map(ItemDisplay.class::cast)
                     .collect(java.util.stream.Collectors.toMap(ItemDisplay::getSlot,
@@ -1563,7 +1567,7 @@ class MenuGridTest {
         if (nullButtons) {
             menu.setButtons(null);
         }
-        screens.open(player, menu, service);
+        screens.open(player, menu, showing(menu));
         new TestTime(server).advanceTicks(1);
         assertThat(LegacyConfigText.plain(player.getOpenInventory().title())).isEqualTo(nullButtons ? "菜单" : "Menu");
         assertThat(player.getOpenInventory().getTopInventory().isEmpty()).isTrue();
@@ -1716,6 +1720,12 @@ class MenuGridTest {
         };
     }
 
+    /** The service, with this menu loaded in it: an open menu only runs its buttons while it is the loaded one. */
+    private MenuService showing(MenuDefinition menu) {
+        ((MenuFixtures) service).shown.put(menu.getFileName(), menu);
+        return service;
+    }
+
     private static MenuDefinition menu() {
         MenuDefinition menu = new MenuDefinition();
         menu.setFileName("click-grid");
@@ -1736,11 +1746,12 @@ class MenuGridTest {
     }
 
     private static final class MenuFixtures implements MenuService {
+        private final Map<String, MenuDefinition> shown = new HashMap<>();
         private Map<String, MenuDefinition> menus = Map.of();
 
         @Override public void loadMenus() { }
         @Override public void reload() { }
-        @Override public MenuDefinition getMenu(String name) { return menus.get(name); }
+        @Override public MenuDefinition getMenu(String name) { return menus.getOrDefault(name, shown.get(name)); }
         @Override public List<MenuDefinition> getAllMenus() { return List.copyOf(menus.values()); }
         @Override public List<String> getMenuNames() { return List.copyOf(menus.keySet()); }
         @Override public String getName() { return "Menu fixtures"; }

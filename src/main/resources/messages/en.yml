@@ -8,6 +8,7 @@ menu.error.no_permission_open: "<red>You don't have permission to open this menu
 menu.error.no_permission_base: "<red>You don't have permission to open this menu: you need <permission>."
 menu.error.no_permission_button: "<red>You don't have permission to use this button!"
 menu.error.button_unavailable: "<red>This button is not available right now. You were not charged."
+menu.error.reloaded: "<red>The menus were reloaded. Please open the menu again."
 menu.error.no_permission_command: "<red>You don't have permission to execute this command!"
 menu.economy.unavailable: "<red>Economy system is not available!"
 menu.economy.insufficient: "<red>Insufficient balance! Requires <price>"

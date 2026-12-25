@@ -178,6 +178,14 @@ class UltiMenuPlayerIT {
         server.console("menu reload");
         await(() -> probe("offers latershop"), "offers=false"::equals);
         assertThat(probe("offers ultimenu:latershop")).isEqualTo("offers=false");
+
+        // The menu opened before this reload no longer runs its buttons.
+        probe("chat");
+        int start = log().length();
+        probe("click");
+        await(() -> probe("status"), status -> !status.contains("screen=Paid control"));
+        await(() -> probe("chat"), chat -> chat.contains("The menus were reloaded.") || chat.contains("菜单已重新加载"));
+        assertThat(logSince(start)).doesNotContain(MARKER, "Account change");
     }
 
     private void onlinePlayerPaysOnceAndGetsTheCommands() throws IOException {

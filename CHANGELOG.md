@@ -5,28 +5,30 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [4.0.1] - 2026-12-25
 
 ### Changed
 
 - A button whose `price` is present but is not a plain number, such as `"500"`, `$500` or `1,000`, is now skipped
-  with a warning that names the file, the button and the value. Such a button used to be free. After upgrading,
-  check the log and write the price without quotes, currency signs or thousands separators. `.nan` and `.inf` are
+  with a warning that names the file, the button and the value. Such a button used to be free; after upgrading it
+  no longer appears in the menu. Check the log and write the price without quotes, currency signs or thousands separators. `.nan` and `.inf` are
   skipped too. A button without a `price` is still free (#87).
 - 按钮写了 `price` 但不是纯数字（例如 `"500"`、`$500` 或 `1,000`）时，现在会跳过该按钮，并在警告中写明文件、按钮和原值；
-  以前这样的按钮会变成免费。升级后请查看日志，把价格改成不带引号、货币符号和千分位逗号的数字。`.nan` 和 `.inf` 也会跳过。
+  以前这样的按钮会变成免费，升级后则不再显示在菜单里。升级后请查看日志，把价格改成不带引号、货币符号和千分位逗号的数字。`.nan` 和 `.inf` 也会跳过。
   没写 `price` 的按钮仍然免费（#87）。
 - Every button in the example menu now works on a new installation, without a second menu file, an economy, PlaceholderAPI
   or another module. The Server Rules button used to open a menu that did not exist, and the Spawn button ran a command
   that a new server does not have. An existing `menus/` folder is not touched (#84).
 - 示例菜单里的每个按钮现在在新装的服务器上都能用，不需要第二个菜单文件、经济插件、PlaceholderAPI 或其他模块。以前「服务器规则」
   按钮会打开不存在的菜单，「主城」按钮执行的命令在新服务器上不存在。已有的 `menus/` 文件夹不会改动（#84）。
+- When a button's command does not exist or its sender may not use it, the console now logs a warning that names the
+  menu, the button, the player and the command. The price is still charged and not refunded; whether it should be is
+  still open in #85.
+- 按钮的命令不存在或执行者无权使用时，控制台现在会记录警告，写明菜单、按钮、玩家和命令。仍然照常扣款且不退款；是否应当退款
+  尚未决定，见 #85。
 
 ### Fixed
 
-- When a button's command does not exist or its sender may not use it, the console now logs a warning that names the
-  menu, the button, the player and the command. The price is still not refunded (#85).
-- 按钮的命令不存在或执行者无权使用时，控制台现在会记录警告，写明菜单、按钮、玩家和命令。仍然不退款（#85）。
 - With a regional console language such as `zh-CN`, `zh_CN` or `zh_TW`, the first start now creates the Chinese example
   menu instead of the English one (#83).
 - 控制台语言为 `zh-CN`、`zh_CN`、`zh_TW` 等地区写法时，首次启动现在生成中文示例菜单，不再生成英文的（#83）。

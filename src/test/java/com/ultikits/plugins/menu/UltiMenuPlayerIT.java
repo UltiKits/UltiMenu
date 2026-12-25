@@ -33,6 +33,8 @@ class UltiMenuPlayerIT {
         assertThat(server.console("menu reload")).containsAnyOf("Reloaded 3 menus", "已重新加载 3 个菜单");
         join();
 
+        everyExampleButtonWorksOnANewServer();
+        aMissingCommandIsLogged();
         commandsFollowReload();
         onlinePlayerPaysOnceAndGetsTheCommands();
         playerLeavingInTheTickOfTheClickIsRefunded();
@@ -40,6 +42,45 @@ class UltiMenuPlayerIT {
         unloadBeforeTheCommandsDoesNotBlameThePlayer();
         // PlaceholderAPI fetches expansions in the background and logs an error for a download it cancels itself.
         server.assertNoErrors("[PlaceholderAPI] Failed to download");
+    }
+
+    /** The player is not an operator, and no economy is registered yet (UltiKits/UltiMenu#84). */
+    private void everyExampleButtonWorksOnANewServer() {
+        clickExample(12);
+        await(() -> probe("chat"), chat -> chat.contains("Help"));
+        clickExample(14);
+        await(() -> server.console("minecraft:effect clear MenuProbeClient minecraft:speed"),
+                reply -> reply.contains("Removed effect"));
+        clickExample(16);
+        await(() -> probe("chat"), chat -> chat.contains("2. No cheating.") || chat.contains("2. 禁止作弊。"));
+    }
+
+    private void clickExample(int slot) {
+        probe("command menu example");
+        await(() -> probe("status"), status -> status.contains("- MenuProbeClient"));
+        probe("chat");
+        probe("click " + slot);
+        await(() -> probe("status"), status -> !status.contains("- MenuProbeClient"));
+    }
+
+    /** Paper's own return value for a command it does not know (UltiKits/UltiMenu#85). */
+    private void aMissingCommandIsLogged() throws IOException {
+        menu("control", "Paid control");
+        var file = server.directory().resolve("plugins/UltiTools/pluginConfig/UltiTools-Menu/menus/control.yml");
+        Files.writeString(file, Files.readString(file).replace("say refund-marker", "nosuchcommand secret"));
+        server.console("menu reload");
+        probe("economy accept");
+        open("control", "Paid control");
+        int start = log().length();
+        probe("click");
+        await(() -> logSince(start), text -> text.lines().anyMatch(line -> !line.contains("secret")
+                && (line.contains("Command nosuchcommand did not succeed for MenuProbeClient in menu control, button paid:")
+                || line.contains("玩家 MenuProbeClient 在菜单 control 的按钮 paid 执行命令 nosuchcommand 未成功："))));
+        assertThat(probe("balance")).isEqualTo("balance=85.0");
+        menu("control", "Paid control");
+        server.console("menu reload");
+        // Leave the open menu, whose buttons are the ones it was opened with.
+        open("refund", "Refund probe");
     }
 
     private void commandsFollowReload() throws IOException {

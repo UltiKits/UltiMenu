@@ -140,19 +140,22 @@ public class MenuServiceImpl implements MenuService {
 
     /**
      * Copies the example menu into a menus folder this start just created - the jar's example for the
-     * server's {@code language}, or the English one when the module ships none for it, which is the
-     * fallback its messages use too. One example per language follows the maintainer's decision of
-     * 2026-09-25 for the example kit (UltiKits/UltiKits#33), applied here: the single shipped file was
+     * console's language. A regional language such as {@code zh-CN} falls back to its base language and
+     * then to English, as the module's messages do (UltiKits/UltiMenu#83).
+     * One example per language follows the maintainer's decision of 2026-09-25 for the example kit (UltiKits/UltiKits#33), applied here: the single shipped file was
      * English under {@code language: zh} (UltiKits/UltiMenu#26). A folder that already exists is never
      * touched, so existing installs keep the menus they have.
      */
     private void copyExampleMenu(File folder) {
         ClassLoader loader = MenuServiceImpl.class.getClassLoader();
-        String language = localeResolver.resolve(Audience.empty()).toLanguageTag();
-        String localized = "menus/" + language + "/example.yml";
+        Locale locale = localeResolver.resolve(Audience.empty());
         String resource = EXAMPLE_MENU_FALLBACK;
-        if (loader.getResource(localized) != null) {
-            resource = localized;
+        for (String language : new String[] {locale.toLanguageTag(), locale.getLanguage()}) {
+            String localized = "menus/" + language + "/example.yml";
+            if (loader.getResource(localized) != null) {
+                resource = localized;
+                break;
+            }
         }
         try (InputStream is = loader.getResourceAsStream(resource)) {
             File exampleFile = new File(folder, "example.yml");
@@ -290,8 +293,16 @@ public class MenuServiceImpl implements MenuService {
         Object rawPosition = section.get("position", 0);
         if (!(rawPosition instanceof Integer position) || position < 0 || position >= size) {
             logger.warn(serverText("menu.log.invalid_position", Arg.string("button", buttonId),
-                    Arg.string("file", fileName), Arg.string("position", String.valueOf(rawPosition)),
+                    Arg.string("file", fileName), Arg.string("position", written(rawPosition)),
                     Arg.number("max", size - 1)));
+            return null;
+        }
+
+        // getDouble would read anything that is not a number as 0 and make the button free.
+        Object rawPrice = section.get("price", 0);
+        if (!(rawPrice instanceof Number price) || !Double.isFinite(price.doubleValue())) {
+            logger.warn(serverText("menu.log.invalid_price", Arg.string("button", buttonId),
+                    Arg.string("file", fileName), Arg.string("price", written(rawPrice))));
             return null;
         }
 
@@ -303,13 +314,18 @@ public class MenuServiceImpl implements MenuService {
         button.setLore(section.getStringList("lore"));
         button.setPlayerCommands(section.getStringList("player-commands"));
         button.setConsoleCommands(section.getStringList("console-commands"));
-        button.setPrice(section.getDouble("price", 0.0));
+        button.setPrice(price.doubleValue());
         button.setOpenMenu(section.getString("open-menu"));
         button.setCloseOnClick(section.getBoolean("close-on-click", true));
         button.setPermission(section.getString("permission"));
         button.setCustomModelData(section.getInt("custom-model-data", 0));
 
         return button;
+    }
+
+    /** Shows text in quotes, so that {@code "11"} can be told from {@code 11} (UltiKits/UltiMenu#86). */
+    private static String written(Object value) {
+        return value instanceof String ? "\"" + value + "\"" : String.valueOf(value);
     }
 
     private String serverText(String key, Arg... args) {

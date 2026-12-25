@@ -89,9 +89,9 @@ class MenuServiceImplTest {
         assertThat(buttons).containsOnlyKeys("valid");
         assertThat(buttons.get("valid").getPosition()).isZero();
         assertThat(log.messages(Level.WARNING)).contains(
-                "Skipping button quoted in shop.yml with position 27 (expected an integer in 0-8)",
-                "Skipping button fractional in shop.yml with position -0.5 (expected an integer in 0-8)",
-                "Skipping button overflow in shop.yml with position 4294967296 (expected an integer in 0-8)");
+                "Skipping button quoted in shop.yml with position \"27\" (expected an integer in 0-8, without quotes)",
+                "Skipping button fractional in shop.yml with position -0.5 (expected an integer in 0-8, without quotes)",
+                "Skipping button overflow in shop.yml with position 4294967296 (expected an integer in 0-8, without quotes)");
     }
 
     @Test
@@ -108,8 +108,47 @@ class MenuServiceImplTest {
         service.reload();
         assertThat(service.getMenu("shop").getButtons()).containsOnlyKeys("first", "last");
         assertThat(log.messages(Level.WARNING)).contains(
-                "Skipping button low in shop.yml with position -1 (expected an integer in 0-8)",
-                "Skipping button high in shop.yml with position 9 (expected an integer in 0-8)");
+                "Skipping button low in shop.yml with position -1 (expected an integer in 0-8, without quotes)",
+                "Skipping button high in shop.yml with position 9 (expected an integer in 0-8, without quotes)");
+    }
+
+    /** UltiKits/UltiMenu#87: such a price used to be read as 0, which made the button free. */
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
+            "\"500\"|\"500\"", "$500|\"$500\"", "'1,000'|\"1,000\"", "1,000|\"1,000\"", "\"\"|\"\"",
+            "true|true", "[500]|[500]", ".nan|NaN", ".inf|Infinity", "-.inf|-Infinity"})
+    void aPriceThatIsNotANumberSkipsTheButton(String written, String shown) throws IOException {
+        writeMenuYaml("shop.yml", """
+                title: Shop
+                size: 9
+                buttons:
+                  bad:
+                    item: PAPER
+                    position: 1
+                    price: %s
+                  good: {item: BOOK, position: 2, price: 500}
+                """.formatted(written));
+        service.reload();
+        assertThat(service.getMenu("shop").getButtons()).containsOnlyKeys("good");
+        assertThat(log.messages(Level.WARNING)).containsExactly("Skipping button bad in shop.yml with price " + shown
+                + " (expected a plain number, without quotes, currency signs or thousands separators)");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"price: 500|500", "price: 99.5|99.5", "price: 1e3|1000", "price: 0|0", "price:|0", "name: Free|0",
+            "price: -5|-5"})
+    void aNumericOrOmittedPriceKeepsTheButton(String line, double price) throws IOException {
+        writeMenuYaml("shop.yml", """
+                title: Shop
+                size: 9
+                buttons:
+                  button:
+                    item: BOOK
+                    %s
+                """.formatted(line));
+        service.reload();
+        assertThat(service.getMenu("shop").getButtons().get("button").getPrice()).isEqualTo(price);
+        assertThat(log.messages(Level.WARNING)).isEmpty();
     }
 
     // ==================== Loading Tests ====================
@@ -809,8 +848,12 @@ class MenuServiceImplTest {
     class ExampleFollowsLanguage {
 
         private String firstStartExample(String language) throws IOException {
+            return firstStartExample(language, language);
+        }
+
+        private String firstStartExample(String language, String fallback) throws IOException {
             deleteMenusFolder();
-            MenuTestLog.language(language, language);
+            MenuTestLog.language(language, fallback);
             createService();
             File example = new File(menusFolder, "example.yml");
             assertThat(example).as("example copied at first start").exists();
@@ -866,6 +909,34 @@ class MenuServiceImplTest {
             assertThat(firstStartExample("fr")).isEqualTo(shipped("menus/en/example.yml"));
         }
 
+        @ParameterizedTest(name = "language {0}, fallback-language {1}: menus/{2}")
+        @DisplayName("a regional language falls back to its base language before English (UltiKits/UltiMenu#83)")
+        @CsvSource({"zh-CN,auto,zh", "zh_CN,auto,zh", "zh_TW,auto,zh", "auto,zh_TW,zh", "auto,zh-CN,zh",
+                "en-US,auto,en", "auto,en_GB,en", "fr-CA,auto,en",
+                // A concrete fallback-language is the console's language and wins over language.
+                "zh-CN,en,en"})
+        void regionalLanguage(String language, String fallback, String expected) throws IOException {
+            assertThat(firstStartExample(language, fallback)).isEqualTo(shipped("menus/" + expected + "/example.yml"));
+        }
+
+        @ParameterizedTest
+        @DisplayName("every button works without another plugin or menu file (UltiKits/UltiMenu#84)")
+        @ValueSource(strings = {"en", "zh"})
+        void everyButtonWorksOnANewInstallation(String language) throws IOException {
+            firstStartExample(language);
+            var buttons = service.getMenu("example").getButtons().values();
+
+            assertThat(buttons).hasSize(4).allSatisfy(button -> {
+                assertThat(button.getOpenMenu()).as("no second menu file").isNull();
+                assertThat(button.getPrice()).as("no economy plugin").isZero();
+                // Only /help and the like are open to players who are not operators.
+                assertThat(button.getPlayerCommands()).isSubsetOf("help");
+                assertThat(button.getConsoleCommands()).allMatch(command -> command.startsWith("minecraft:"));
+                assertThat(button.getName() + button.getLore()).as("no PlaceholderAPI").doesNotContain("%");
+            });
+            assertThat(log.messages(Level.WARNING)).isEmpty();
+        }
+
         @Test
         @DisplayName("an existing menus folder is left alone")
         void existingFolderIsLeftAlone() throws IOException {
@@ -893,7 +964,15 @@ class MenuServiceImplTest {
                     assertThat(zh.get(path + key)).as(path + key).isEqualTo(en.get(path + key));
                 }
                 assertThat(zh.getStringList(path + "player-commands")).isEqualTo(en.getStringList(path + "player-commands"));
-                assertThat(zh.getStringList(path + "console-commands")).isEqualTo(en.getStringList(path + "console-commands"));
+                if (button.equals("rules")) {
+                    // The rules are text sent to the player, so they differ by language.
+                    assertThat(zh.getStringList(path + "console-commands"))
+                            .hasSameSizeAs(en.getStringList(path + "console-commands"))
+                            .allMatch(command -> command.startsWith("minecraft:tell {player} "));
+                } else {
+                    assertThat(zh.getStringList(path + "console-commands"))
+                            .isEqualTo(en.getStringList(path + "console-commands"));
+                }
             }
         }
     }

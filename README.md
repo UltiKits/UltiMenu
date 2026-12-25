@@ -22,10 +22,10 @@ UltiMenu 是基于 UltiTools-API 框架开发的自定义菜单插件模块，�
 | 物品图标 | `item` | Material 名称（如 `DIAMOND_SWORD`） |
 | 显示名称 | `name` | 支持颜色代码和 PAPI 变量 |
 | 描述文本 | `lore` | 多行文本列表 |
-| 格子位置 | `position` | 0-53（从左上角开始） |
+| 格子位置 | `position` | `0` 到 `size - 1` 的整数，不加引号（从左上角开始，27 格菜单为 0-26）；写错时跳过该按钮并记录警告 |
 | 玩家命令 | `player-commands` | 以玩家身份执行的命令列表 |
 | 控制台命令 | `console-commands` | 以控制台身份执行的命令列表 |
-| 经济扣费 | `price` | 点击按钮扣除的金额（需 Vault） |
+| 经济扣费 | `price` | 点击按钮扣除的金额（需 Vault 和经济插件）。写纯数字，不加引号、货币符号或千分位逗号；写错时跳过该按钮并记录警告。不写则免费 |
 | 子菜单 | `open-menu` | 点击后打开另一个菜单 |
 | 点击关闭 | `close-on-click` | 点击后是否关闭菜单（默认 true） |
 | 按钮权限 | `permission` | 使用此按钮所需的权限 |
@@ -90,7 +90,9 @@ for players only, takes no arguments, and requires **both** `ultikits.menu.use` 
 1. 使用 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.8.0 或更高版本。本模块声明 `api-version: 780`，更早的框架会拒绝加载它
 2. 将 UltiMenu JAR 放入 `plugins/UltiTools/plugins/` 目录
 3. 重启服务器（`/ul reload` 只重载配置，不会加载新的模块 JAR）
-4. 首次启动会按框架 `language`（设为 `auto` 时按 `fallback-language`）生成 `menus/example.yml`，支持中文和英文，其他语言使用英文示例。已有的 `menus/` 目录不会被改动
+4. 首次启动会按控制台语言（框架的 `fallback-language`；它为 `auto` 时跟随 `language`；两项都是 `auto`，即新安装的默认值时，按服务器系统时区决定）生成 `menus/example.yml`，支持中文（含 `zh-CN`、`zh_TW` 等地区写法）和英文，其他语言使用英文示例。示例里的按钮不需要其他插件或菜单文件。已有的 `menus/` 目录不会被改动
+   - 按时区决定时，`Asia/Shanghai`、`Asia/Urumqi`、`Asia/Hong_Kong`、`Asia/Macau` 及其别名（如 `PRC`）使用中文，其他时区（包括许多云主机使用的 UTC）使用英文。想在这类主机上生成中文示例，请在首次启动前设置 `fallback-language: zh`
+   - With both settings at `auto`, the default, the server's system time zone decides: `Asia/Shanghai`, `Asia/Urumqi`, `Asia/Hong_Kong`, `Asia/Macau` and their aliases (such as `PRC`) give the Chinese example, and any other zone, including UTC, gives the English one. Set `fallback-language` before the first start to choose
 
 **或通过 UPM 安装:**
 ```
@@ -157,7 +159,7 @@ buttons:
     item: PAPER
     position: 22
     name: "&c&l服务器规则"
-    open-menu: "rules"
+    open-menu: "rules" # 需要先创建 menus/rules.yml
 ```
 
 ## 🔐 权限节点

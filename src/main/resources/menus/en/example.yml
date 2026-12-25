@@ -15,38 +15,40 @@ buttons:
     position: 10
     name: "&b&lServer Info"
     lore:
-      - "&7Welcome to the server!"
-      - "&7Online: &a%server_online%"
+      - "&7Welcome to the server, &a{player}&7!"
+      # With PlaceholderAPI and its "server" expansion installed, you can add:
+      # - "&7Online: &a%server_online%"
     player-commands: []
     console-commands: []
     price: 0
     close-on-click: false
 
-  spawn:
-    item: ENDER_PEARL
+  # Runs a command as the player, who needs permission for that command.
+  help:
+    item: KNOWLEDGE_BOOK
     position: 12
-    name: "&d&lSpawn"
+    name: "&d&lHelp"
     lore:
-      - "&7Teleport to spawn"
-      - "&7Cost: &aFree"
+      - "&7List the commands you can use"
     player-commands:
-      - "spawn"
+      - "help"
     console-commands: []
     price: 0
 
-  kit-starter:
-    item: IRON_SWORD
+  # Runs a command from the console.
+  speed:
+    item: SUGAR
     position: 14
-    name: "&e&lStarter Kit"
+    name: "&e&lSpeed Boost"
     lore:
-      - "&7Get starter items"
-      - "&7Cost: &c$100"
+      - "&7Run faster for 30 seconds"
+      - "&7Cost: &aFree"
     player-commands: []
     console-commands:
-      - "give {player} iron_sword 1"
-      - "give {player} iron_pickaxe 1"
-      - "give {player} bread 16"
-    price: 100
+      - "minecraft:effect give {player} minecraft:speed 30"
+    # To charge for a button, write a plain number such as 100 (no quotes or $).
+    # This needs Vault and an economy plugin.
+    price: 0
 
   rules:
     item: WRITABLE_BOOK
@@ -54,6 +56,9 @@ buttons:
     name: "&c&lServer Rules"
     lore:
       - "&7Click to view rules"
-    open-menu: rules
+    console-commands:
+      - "minecraft:tell {player} 1. Be respectful."
+      - "minecraft:tell {player} 2. No cheating."
     price: 0
-    close-on-click: false
+    # To open another menu instead, create menus/rules.yml and add:
+    # open-menu: rules

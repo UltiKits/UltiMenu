@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -35,6 +36,7 @@ final class MenuPaperProbeClient {
     private volatile int container;
     private volatile int containerState;
     private volatile List<String> rootCommands = List.of();
+    private final List<String> chat = new CopyOnWriteArrayList<>();
 
     MenuPaperProbeClient() throws ReflectiveOperationException, InterruptedException {
         var listener = call(server, "getConnection");
@@ -97,6 +99,13 @@ final class MenuPaperProbeClient {
         return "state=" + state + " screen=" + screen;
     }
 
+    /** The chat received since the last call. */
+    String chat() {
+        var lines = List.copyOf(chat);
+        chat.removeAll(lines);
+        return String.join("\n", lines);
+    }
+
     /** Whether the command tree last sent to this client offers {@code /label}. */
     boolean offers(String label) {
         return rootCommands.contains(label);
@@ -151,6 +160,8 @@ final class MenuPaperProbeClient {
             }
             case "handleContainerContent" -> containerState = (int) call(packet, "stateId");
             case "handleContainerClose" -> screen = "";
+            case "handleSystemChat" -> chat.add((String) call(call(packet, "content"), "getString"));
+            case "handleDisguisedChat" -> chat.add((String) call(call(packet, "message"), "getString"));
             case "handleDisconnect" -> state = "DISCONNECTED: " + call(call(packet, "reason"), "getString");
             default -> { }
         }

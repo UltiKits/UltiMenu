@@ -47,8 +47,8 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 public final class CustomMenuGui extends DeclarativeGui {
     private final UiService ui;
@@ -330,21 +330,28 @@ public final class CustomMenuGui extends DeclarativeGui {
         }
     }
 
-    private boolean runCommands(List<String> commands, Consumer<String> execute, Charge charge) {
+    private boolean runCommands(List<String> commands, Predicate<String> execute, Charge charge) {
         for (String command : commands) {
             try {
-                execute.accept(command);
+                if (!execute.test(command)) {
+                    // Not a refund: Paper returns false when the sender has no such command, and a command
+                    // that merely reports a failure may already have had effects.
+                    charge.commandUnsuccessful(label(command));
+                }
             } catch (RuntimeException failure) {
                 if (!(charge.price > 0)) {
                     throw failure;
                 }
-                // Bukkit exceptions can include the entire command, including private arguments.
-                String normalized = command.replaceAll("[\\p{javaWhitespace}\\p{Zs}]+", " ").trim();
-                charge.commandFailed(normalized.split(" ", 2)[0]);
+                charge.commandFailed(label(command));
                 return false;
             }
         }
         return true;
+    }
+
+    /** The part of a command that is safe to log: the arguments, and Bukkit exceptions, can be private. */
+    private static String label(String command) {
+        return command.replaceAll("[\\p{javaWhitespace}\\p{Zs}]+", " ").trim().split(" ", 2)[0];
     }
 
     /** One withdrawal per click, with at most one refund attempt. */
@@ -362,6 +369,12 @@ public final class CustomMenuGui extends DeclarativeGui {
             this.playerName = player.getName();
             this.buttonId = button.getId();
             this.price = button.getPrice();
+        }
+
+        private void commandUnsuccessful(String label) {
+            logger.warn(LegacyConfigText.plain(messages.render(messages.key("menu.log.command_unsuccessful"),
+                    Audience.empty(), Arg.string("menu", menu.getFileName()), Arg.string("button", buttonId),
+                    Arg.string("player", playerName), Arg.string("command", label))));
         }
 
         private void commandFailed(String label) {

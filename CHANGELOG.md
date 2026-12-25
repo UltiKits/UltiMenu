@@ -5,6 +5,22 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Fixed
+
+- A list, a block or a date without quotes, written where a menu file expects one line of text, is now reported. The
+  console names the file, the key, the value and, for a button, the button. This covers `title`, `permission`,
+  `bind-name` and `bind-lore` of a menu, and `name`, `permission` and `open-menu` of a button. Such a value is still
+  turned into text and used, as before, so a menu or button with such a `permission` stays closed to players. Write the
+  value on one line in quotes (#98).
+- 菜单文件里应当写一行文字的地方，如果写成了列表、缩进块或没加引号的日期，现在控制台会警告，写明文件、键名和值，按钮上的键还会写明
+  是哪个按钮。包括菜单的 `title`、`permission`、`bind-name`、`bind-lore`，以及按钮的 `name`、`permission`、`open-menu`。
+  这样的值仍和以前一样转成文字使用，所以 `permission` 写错的菜单或按钮依然不对玩家开放。请把值加引号写在一行（#98）。
+- A list that contains itself through a YAML alias, written for one of these keys, no longer stops all menus from
+  loading (#98).
+- 这些键的值如果是用 YAML 别名写成的、包含自己的列表，不再导致所有菜单都无法加载（#98）。
+
 ## [4.0.2] - 2026-12-25
 
 UltiMenu 4.0.2 requires UltiTools-API 7.8.0 or later. If you skipped any of the

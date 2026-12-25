@@ -1,6 +1,7 @@
 package com.ultikits.plugins.menu.services;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -10,10 +11,14 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Level;
+import java.util.stream.Stream;
 
 import com.ultikits.plugins.menu.MenuTestLog;
 import com.ultikits.plugins.menu.PluginMain;
@@ -29,7 +34,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @UltiToolsTest(PluginMain.class)
@@ -209,6 +216,91 @@ class MenuServiceImplTest {
                 """.formatted(line));
         service.reload();
         return service.getMenu("shop").getButtons().get("button");
+    }
+
+    private static final List<String> MENU_TEXT_KEYS = List.of("title", "permission", "bind-name", "bind-lore");
+    private static final List<String> BUTTON_TEXT_KEYS = List.of("name", "permission", "open-menu");
+
+    /** UltiKits/UltiMenu#98: the converted text is still used, but no longer without a word. */
+    @ParameterizedTest
+    @MethodSource
+    void textOfAnotherTypeIsReportedAndStillUsed(boolean inButton, String key, String written, String shown)
+            throws IOException {
+        assertThat(textOf(inButton, key, written)).isEqualTo(shown);
+        assertThat(log.messages(Level.WARNING)).containsExactly("Using " + key + " " + shown
+                + (inButton ? " of button button" : "") + " in shop.yml as text (expected one line of text)."
+                + " Put it in quotes on one line");
+    }
+
+    static Stream<Arguments> textOfAnotherTypeIsReportedAndStillUsed() {
+        String date = Date.from(Instant.parse("2026-12-25T00:00:00Z")).toString();
+        return textKeys(Map.of("[a, b]", "[a, b]", "{a: b}", "{a=b}", "[]", "[]", "{}", "{}", "2026-12-25", date));
+    }
+
+    /** A YAML alias can make a list contain itself. The other menus must still load. */
+    @ParameterizedTest
+    @MethodSource
+    void textThatContainsItselfDoesNotStopTheReload(boolean inButton, String key, String written, String shown)
+            throws IOException {
+        writeMenuYaml("other.yml", "size: 9\n");
+        assertThat(textOf(inButton, key, written)).isEqualTo(shown);
+        assertThat(service.getMenu("other")).isNotNull();
+        assertThat(log.messages(Level.WARNING)).singleElement().asString().startsWith("Using " + key + " " + shown);
+    }
+
+    static Stream<Arguments> textThatContainsItselfDoesNotStopTheReload() {
+        return textKeys(Map.of("&self [first, [*self]]", "...", "{a: &self [first, [*self]]}", "..."));
+    }
+
+    /** Controls for the two tests above; the shipped examples are checked below. */
+    @ParameterizedTest
+    @MethodSource
+    void readableTextIsNotReported(boolean inButton, String key, String written, String read) throws IOException {
+        assertThat(textOf(inButton, key, written)).isEqualTo(read.equals("unset") ? null : read);
+        assertThat(log.messages(Level.WARNING)).isEmpty();
+    }
+
+    static Stream<Arguments> readableTextIsNotReported() {
+        return textKeys(Map.of("plain", "plain", "'[a, b]'", "[a, b]", "12", "12", "1.5", "1.5", "true", "true",
+                "''", "", "", "unset", "null", "unset"));
+    }
+
+    private static Stream<Arguments> textKeys(Map<String, String> values) {
+        return Stream.of(true, false).flatMap(inButton -> (inButton ? BUTTON_TEXT_KEYS : MENU_TEXT_KEYS).stream()
+                .flatMap(key -> values.entrySet().stream()
+                        .map(value -> arguments(inButton, key, value.getKey(), value.getValue()))));
+    }
+
+    private String textOf(boolean inButton, String key, String written) throws IOException {
+        if (inButton) {
+            var button = buttonWith(key + ": " + written);
+            return switch (key) {
+                case "name" -> button.getName();
+                case "permission" -> button.getPermission();
+                default -> button.getOpenMenu();
+            };
+        }
+        writeMenuYaml("shop.yml", "size: 9\n" + key + ": " + written + "\n");
+        service.reload();
+        var menu = service.getMenu("shop");
+        return switch (key) {
+            case "title" -> menu.getTitle();
+            case "permission" -> menu.getPermission();
+            case "bind-name" -> menu.getBindName();
+            default -> menu.getBindLore();
+        };
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void theShippedExampleLogsNoWarning(String language) throws IOException {
+        try (InputStream in = MenuServiceImplTest.class.getClassLoader()
+                .getResourceAsStream("menus/" + language + "/example.yml")) {
+            Files.copy(in, new File(menusFolder, "example.yml").toPath());
+        }
+        service.reload();
+        assertThat(service.getMenu("example")).isNotNull();
+        assertThat(log.messages(Level.WARNING)).isEmpty();
     }
 
     /** UltiKits/UltiMenu#91: these left out all buttons, or one, without a word. */

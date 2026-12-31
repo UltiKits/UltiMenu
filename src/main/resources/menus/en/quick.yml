@@ -1,0 +1,6 @@
+style: modern
+title: Pocket guide
+buttons:
+  help: {item: BOOK, name: Help, player-commands: help}
+  list: {item: PAPER, name: Online players, player-commands: list}
+  menus: {item: MAP, name: More menus, player-commands: menu list}

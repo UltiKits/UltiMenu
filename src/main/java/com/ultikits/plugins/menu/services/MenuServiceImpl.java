@@ -41,7 +41,7 @@ public class MenuServiceImpl implements MenuService {
     private static final String REMOVED_COMMAND_KEY = "command";
 
     /** The example menu copied when the jar ships none for the server's language. */
-    private static final String EXAMPLE_MENU_FALLBACK = "menus/en/example.yml";
+    private static final String ENGLISH = "menus/en/";
 
     public MenuServiceImpl(UltiToolsPlugin plugin, Messages messages, LocaleResolver localeResolver, MenuScreens screens) {
         this.plugin = plugin;
@@ -60,7 +60,8 @@ public class MenuServiceImpl implements MenuService {
         File menusFolder = new File(plugin.getResourceFolderPath(), "menus");
         if (!menusFolder.exists()) {
             menusFolder.mkdirs();
-            copyExampleMenu(menusFolder);
+            copyExampleMenu(menusFolder, "example.yml");
+            copyExampleMenu(menusFolder, "quick.yml");
         }
 
         File[] files = menusFolder.listFiles((dir, name) -> name.endsWith(".yml"));
@@ -149,19 +150,19 @@ public class MenuServiceImpl implements MenuService {
      * English under {@code language: zh} (UltiKits/UltiMenu#26). A folder that already exists is never
      * touched, so existing installs keep the menus they have.
      */
-    private void copyExampleMenu(File folder) {
+    private void copyExampleMenu(File folder, String name) {
         ClassLoader loader = MenuServiceImpl.class.getClassLoader();
         Locale locale = localeResolver.resolve(Audience.empty());
-        String resource = EXAMPLE_MENU_FALLBACK;
+        String resource = ENGLISH + name;
         for (String language : new String[] {locale.toLanguageTag(), locale.getLanguage()}) {
-            String localized = "menus/" + language + "/example.yml";
+            String localized = "menus/" + language + "/" + name;
             if (loader.getResource(localized) != null) {
                 resource = localized;
                 break;
             }
         }
         try (InputStream is = loader.getResourceAsStream(resource)) {
-            File exampleFile = new File(folder, "example.yml");
+            File exampleFile = new File(folder, name);
             if (is != null && !exampleFile.exists()) {
                 Files.copy(is, exampleFile.toPath());
             }
@@ -184,19 +185,22 @@ public class MenuServiceImpl implements MenuService {
         warnIfRemovedKeysPresent(config, file);
 
         // Validate size
-        int size = config.getInt("size", 27);
+        boolean modern = "modern".equals(config.get("style"));
+        if (!modern && !isEmpty(config.get("style"))) invalid(file, config, "style");
+        int size = modern ? 27 : config.getInt("size", 27);
         if (size < 9 || size > 54 || size % 9 != 0) {
             logger.warn(serverText("menu.log.invalid_size", Arg.number("size", size), Arg.string("file", file.getName())));
             return null;
         }
 
         Object rawSize = config.get("size");
-        if (rawSize != null && !(rawSize instanceof Number)) {
+        if (!modern && rawSize != null && !(rawSize instanceof Number)) {
             logger.warn(serverText("menu.log.invalid_size_type", Arg.string("value", written(rawSize)),
                     Arg.string("file", file.getName()), Arg.number("size", size), Arg.number("max", size - 1)));
         }
 
         MenuDefinition menu = new MenuDefinition();
+        menu.setModern(modern);
         menu.setSize(size);
         menu.setTitle(text(config, "title", null, file.getName()));
         menu.setPermission(text(config, "permission", null, file.getName()));
@@ -224,33 +228,86 @@ public class MenuServiceImpl implements MenuService {
         menu.setBindName(text(config, "bind-name", null, file.getName()));
         menu.setBindLore(text(config, "bind-lore", null, file.getName()));
 
-        // Parse buttons
-        ConfigurationSection buttonsSection = config.getConfigurationSection("buttons");
-        if (buttonsSection != null) {
-            Map<String, ButtonDefinition> buttons = new HashMap<>();
-            for (String buttonId : buttonsSection.getKeys(false)) {
-                if (!buttonsSection.isConfigurationSection(buttonId)) {
-                    logger.warn(serverText("menu.log.invalid_button", Arg.string("button", buttonId),
-                            Arg.string("file", file.getName()), Arg.string("value", written(buttonsSection.get(buttonId)))));
+        // Keep the legacy slot collision order for chest files.
+        if (!modern) menu.setButtons(new HashMap<>());
+        readButtons(file, config, menu, "");
+        if (!modern) return menu;
+
+        unknown(file, config, "style", "title", "size", "subtitle", "info", "scene", "theme", "text",
+                "bind-item", "bind-name", "bind-lore", "permission", "command", "open-command", "buttons", "sections");
+        menu.setSubtitle(option(file, config, "subtitle", "", ".*"));
+        menu.setInfo(option(file, config, "info", "", ".*"));
+        menu.setTheme(option(file, config, "theme", "snow", "snow|apricot|blossom|mint|#[a-fA-F0-9]{6}"));
+        menu.setScene(option(file, config, "scene", "lift", "lift|grove|harbor|none"));
+        var sections = config.getConfigurationSection("sections");
+        if (sections != null) {
+            for (String id : sections.getKeys(false)) {
+                var group = sections.getConfigurationSection(id);
+                if (group == null || id.isBlank()) {
+                    invalid(file, sections, id);
                     continue;
                 }
-                ButtonDefinition button = parseButton(buttonsSection.getConfigurationSection(buttonId),
-                        buttonId, file.getName(), size);
-                if (button != null) {
-                    buttons.put(buttonId, button);
-                }
+                unknown(file, group, "title", "buttons");
+                menu.getSections().put(id, option(file, group, "title", "", ".*"));
+                readButtons(file, group, menu, id);
             }
-            menu.setButtons(buttons);
-        } else {
-            Object rawButtons = config.get("buttons");
-            if (!isEmpty(rawButtons)) {
-                logger.warn(serverText("menu.log.invalid_buttons", Arg.string("value", written(rawButtons)),
-                        Arg.string("file", file.getName())));
-            }
-            menu.setButtons(new HashMap<>());
+        } else if (config.contains("sections")) invalid(file, config, "sections");
+        if (config.contains("text")) {
+            if (config.get("text") instanceof String body && menu.getButtons().isEmpty()) menu.setText(body);
+            else invalid(file, config, "text");
         }
-
         return menu;
+    }
+
+    private void invalid(File file, ConfigurationSection section, String key) {
+        String path = section.getCurrentPath();
+        logger.warn(serverText("menu.log.ignored", Arg.string("file", file.getName()),
+                Arg.string("key", path == null || path.isEmpty() ? key : path + "." + key)));
+    }
+
+    private void unknown(File file, ConfigurationSection section, String... known) {
+        Set<String> allowed = Set.of(known);
+        for (String key : section.getKeys(false)) {
+            if (!allowed.contains(key)) invalid(file, section, key);
+        }
+    }
+
+    private String option(File file, ConfigurationSection section, String key, String fallback, String pattern) {
+        Object raw = section.get(key);
+        if (raw instanceof String value && value.matches(pattern)) return value;
+        if (raw != null) invalid(file, section, key);
+        return fallback;
+    }
+
+    private void readButtons(File file, ConfigurationSection group, MenuDefinition menu, String section) {
+        var buttons = group.getConfigurationSection("buttons");
+        if (buttons == null) {
+            Object raw = group.get("buttons");
+            if (menu.isModern() && raw != null) invalid(file, group, "buttons");
+            else if (!isEmpty(raw)) logger.warn(serverText("menu.log.invalid_buttons",
+                    Arg.string("value", written(raw)), Arg.string("file", file.getName())));
+            return;
+        }
+        for (String key : buttons.getKeys(false)) {
+            String id = section.isEmpty() ? key : section + "." + key;
+            var data = buttons.getConfigurationSection(key);
+            if (data == null) {
+                logger.warn(serverText("menu.log.invalid_button", Arg.string("button", id),
+                        Arg.string("file", file.getName()), Arg.string("value", written(buttons.get(key)))));
+                continue;
+            }
+            if (menu.isModern()) {
+                unknown(file, data, "item", "name", "position", "lore", "custom-model-data", "featured", "price",
+                        "open-menu", "close-on-click", "permission", "player-commands", "console-commands");
+                if (data.contains("featured") && !data.isBoolean("featured")) invalid(file, data, "featured");
+            }
+            var button = parseButton(data, id, file.getName(), menu);
+            if (button != null) {
+                button.setSection(section);
+                button.setFeatured(menu.isModern() && data.getBoolean("featured"));
+                menu.getButtons().put(id, button);
+            }
+        }
     }
 
     /**
@@ -286,11 +343,12 @@ public class MenuServiceImpl implements MenuService {
      * @param section the configuration section
      * @param buttonId the button ID
      * @param fileName the source file name (for logging)
-     * @param size the resolved menu size
+     * @param menu the owning menu
      * @return parsed ButtonDefinition or null if invalid
      */
     @Nullable
-    private ButtonDefinition parseButton(ConfigurationSection section, String buttonId, String fileName, int size) {
+    private ButtonDefinition parseButton(ConfigurationSection section, String buttonId, String fileName, MenuDefinition menu) {
+        int size = menu.getSize();
         if (section == null) {
             return null;
         }
@@ -309,7 +367,7 @@ public class MenuServiceImpl implements MenuService {
             return null;
         }
 
-        Object rawPosition = section.get("position", 0);
+        Object rawPosition = menu.isModern() ? 0 : section.get("position", 0);
         if (!(rawPosition instanceof Integer position) || position < 0 || position >= size) {
             logger.warn(serverText("menu.log.invalid_position", Arg.string("button", buttonId),
                     Arg.string("file", fileName), Arg.string("position", written(rawPosition)),

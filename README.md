@@ -1,6 +1,8 @@
 # UltiMenu
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.8.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+Requires UltiTools-API 7.15.0 or later.
+
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.15.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 
 UltiMenu 是基于 UltiTools-API 框架开发的自定义菜单插件模块，允许服务器管理员通过 YAML 配置文件创建任意数量的 GUI 菜单，支持按钮命令、经济扣费、子菜单跳转、物品绑定和 PlaceholderAPI 变量。
 
@@ -8,8 +10,11 @@ UltiMenu 是基于 UltiTools-API 框架开发的自定义菜单插件模块，�
 
 ### 📋 菜单系统
 
+在单个菜单文件里加 `style: modern` 即可按文件顺序自动排版、分区和分页。旧文件继续使用箱子。新安装可输入 `/menu quick` 试用。[查看格式、示例和材质包设置](docs/modern-menus.md)。**点击收费按钮立即扣款。**
+
+
 - **多文件菜单** — 每个菜单一个 `.yml` 文件，放在 `menus/` 目录下
-- **可配置大小** — 支持 9/18/27/36/45/54 格（1-6行）
+- **箱子大小** — 支持 9/18/27/36/45/54 格（1-6行）
 - **颜色代码** — 标题和按钮名称支持 `&` 颜色代码
 - **PlaceholderAPI** — 标题、按钮名称、Lore、命令均支持 PAPI 变量
 - **权限控制** — 菜单和按钮均可设置独立权限
@@ -22,7 +27,7 @@ UltiMenu 是基于 UltiTools-API 框架开发的自定义菜单插件模块，�
 | 物品图标 | `item` | Material 名称（如 `DIAMOND_SWORD`） |
 | 显示名称 | `name` | 支持颜色代码和 PAPI 变量 |
 | 描述文本 | `lore` | 多行文本列表 |
-| 格子位置 | `position` | `0` 到 `size - 1` 的整数，不加引号（从左上角开始，27 格菜单为 0-26）；写错时跳过该按钮并记录警告 |
+| 箱子格子位置 | `position` | `0` 到 `size - 1` 的整数，不加引号（从左上角开始，27 格菜单为 0-26）；写错时跳过该按钮并记录警告 |
 | 玩家命令 | `player-commands` | 以玩家身份执行的命令列表；只有一条时也可以直接写成一行文字。命令前不加 `/`，大小写要与实际命令一致；命令里有冒号加空格时，整条加引号。写成其他类型时跳过该按钮并记录警告 |
 | 控制台命令 | `console-commands` | 以控制台身份执行的命令列表，写法同上 |
 | 经济扣费 | `price` | 点击按钮扣除的金额（需 Vault 和经济插件）。写纯数字，不加引号、货币符号或千分位逗号；写错时跳过该按钮并记录警告。不写则免费。按钮有命令在服务器上不存在时，不扣款也不执行任何命令，玩家收到提示，控制台写明是哪条命令；命令存在但执行失败或无权使用时，照常扣款且不退款 |
@@ -92,10 +97,10 @@ for players only, takes no arguments, and requires **both** `ultikits.menu.use` 
 
 ## 📦 安装
 
-1. 使用 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.8.0 或更高版本。本模块声明 `api-version: 780`，更早的框架会拒绝加载它
+1. 使用 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.15.0 或更高版本。本模块声明 `api-version: 71500`，更早的框架会拒绝加载它
 2. 将 UltiMenu JAR 放入 `plugins/UltiTools/plugins/` 目录
 3. 重启服务器（`/ul reload` 只重载配置，不会加载新的模块 JAR）
-4. 首次启动会按控制台语言（框架的 `fallback-language`；它为 `auto` 时跟随 `language`；两项都是 `auto`，即新安装的默认值时，按服务器系统时区决定）生成 `menus/example.yml`，支持中文（含 `zh-CN`、`zh_TW` 等地区写法）和英文，其他语言使用英文示例。示例里的按钮不需要其他插件或菜单文件。已有的 `menus/` 目录不会被改动
+4. 首次启动会按控制台语言（框架的 `fallback-language`；它为 `auto` 时跟随 `language`；两项都是 `auto`，即新安装的默认值时，按服务器系统时区决定）生成箱子示例 `menus/example.yml` 和现代菜单示例 `menus/quick.yml`，支持中文（含 `zh-CN`、`zh_TW` 等地区写法）和英文，其他语言使用英文示例。示例里的按钮不需要其他插件或菜单文件。已有的 `menus/` 目录不会被改动
    - 按时区决定时，`Asia/Shanghai`、`Asia/Urumqi`、`Asia/Hong_Kong`、`Asia/Macau` 及其别名（如 `PRC`）使用中文，其他时区（包括许多云主机使用的 UTC）使用英文。想在这类主机上生成中文示例，请在首次启动前设置 `fallback-language: zh`
    - With both settings at `auto`, the default, the server's system time zone decides: `Asia/Shanghai`, `Asia/Urumqi`, `Asia/Hong_Kong`, `Asia/Macau` and their aliases (such as `PRC`) give the Chinese example, and any other zone, including UTC, gives the English one. Set `fallback-language` before the first start to choose
 

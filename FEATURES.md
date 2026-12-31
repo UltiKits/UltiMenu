@@ -23,7 +23,7 @@ for UAT execution and issue reconciliation — the public description of these f
   `plugins/UltiTools/pluginConfig/UltiTools-Menu/menus/` is independently parsed against the same schema (`MenuServiceImpl#parseMenuFile` /
   `#parseButton`), and the operator chooses the file's name freely (`menus/example.yml`,
   `menus/rules.yml`, …). Citing any one file's name as `<file-stem>` would be arbitrary and would
-  not describe the other files that use the identical schema. These 19 rows therefore use the
+  not describe the other files that use the identical schema. These 29 rows therefore use the
   literal stand-in `menu-definition` — `ultimenu.config.menu-definition.size`,
   `ultimenu.config.menu-definition.buttons.item`, etc. — naming the schema the parser understands,
   not any single instance of it. This is the one config sub-shape in this document that is not
@@ -66,8 +66,8 @@ for UAT execution and issue reconciliation — the public description of these f
   `ultikits.menu.use + ultikits.menu.admin (hand-checked, not framework-validated)`. `n/a` is for
   every Kind that is not `command`.
 - **Source:** `ClassName#member` — the class and member that actually reads or applies the
-  feature — for every Kind, `config` included. The 19 `menu-definition` config rows all cite
-  `MenuServiceImpl#parseMenuFile` or `MenuServiceImpl#parseButton` (whichever method actually reads
+  feature — for every Kind, `config` included. The 29 `menu-definition` config rows all cite
+  `MenuServiceImpl#parseMenuFile`, `#readButtons` or `#parseButton` (whichever method actually reads
   that key) — except the removed `command` key, which is read only to report that it is still
   present and so cites `MenuServiceImpl#warnIfRemovedKeysPresent` (called from `parseMenuFile`) —
   never a bound field, because there is no bound field for any of them.
@@ -88,7 +88,7 @@ find <repo-root> -path '*/src/main/java/*' -name '*.java' -not -path '*/target/*
   -not -path '*/.worktrees/*' -print0 | xargs -0 grep -nE '^[[:space:]]*@AnnotationName\b' | wc -l
 ```
 
-This module is a single-root, single-file-per-class Maven project (11 files under `src/main/java`,
+This module is a single-root, single-file-per-class Maven project (19 files under `src/main/java`,
 no worktree directory, no javadoc/string-literal false positive found for any annotation kind
 measured below), so none of the three traps this command family defeats (multi-root layout, git
 worktrees, javadoc/string mentions) actually changes any count for this repository — the same
@@ -103,8 +103,8 @@ robust command is still used, because it must work unmodified across all 18 repo
 directly, not by trusting the count alone. Four static command rows match the four `@CmdMapping`
 sites. One additional dynamic command-format row describes `open-command`: its per-file instances
 are registered through Bukkit, not through annotation sites. The `@ConfigEntry` line is also
-intentionally unbalanced: 1 annotation site against 20 definition/config rows below
-(1 for `click_cooldown_ms` itself, plus 19 `menu-definition` rows)
+intentionally unbalanced: 1 annotation site against 30 definition/config rows below
+(1 for `click_cooldown_ms` itself, plus 29 `menu-definition` rows)
 — the reason is stated once, here and in that pull request table: this module's real
 configuration surface is a runtime-parsed menu-definition format that no annotation binds, see the
 Conventions entry above.
@@ -170,7 +170,14 @@ undefined `HashMap` iteration order — `MenuServiceImpl#menus` is a plain `Hash
 
 ## GUI Rendering
 
-The GUI package (`CustomMenuGui` and `MenuScreens`)
+Chest menus use the inventory grid. Each file with `style: modern` uses a dialog with
+at most eight options per page. The two views call the same button handler. Modern
+menus also recheck access to the current page. Their cooldown starts at action
+delivery and the framework guards repeated clicks during redraw. A dialog stays
+active during dispatch so a replacement window takes precedence. Returning from
+a modern submenu restores the original page without dispatching its commands again.
+
+The GUI package
 is excluded from this module's existing JaCoCo `check` gate and is the primary
 demonstration of the pixel evidence channel: nothing about
 "does the menu look right" is answerable at the protocol layer. Every button placed in the GUI
@@ -179,7 +186,7 @@ carries its own click handler assembled from the button's own configuration (see
 close-on-click, and an optional sub-menu link. Once the framework starts the button action,
 the order is: debounce → the menu is still the loaded one → button permission → resolve and authorise the sub-menu (if the
 button sets `open-menu`) → check that every command exists (if the button has a `price` above 0)
-→ economy → close the current menu if requested or navigating →
+→ economy → close the chest if requested or navigating →
 player commands → console commands → open the sub-menu if requested. Two distinct permission
 checks appear in that list: the BUTTON's own `permission` key, which gates clicking the button,
 and `MenuAccess#allowOpen` against the menu being ENTERED, which gates the navigation. **Every
@@ -197,8 +204,8 @@ the menu closes and the player is asked to open it again. A click that was charg
 runs its commands once and is not refunded. If its sub-menu was reloaded in the meantime, for example by one of
 those commands, the sub-menu does not open and the player gets the same message.
 
-If the economy provider returns `null` for a formatted price, the deduction and insufficient
-balance notices and the offline refund log show the numeric amount (for example, `15.0`).
+If the economy provider returns `null` or throws while formatting a price, the deduction and insufficient
+balance notices and the offline refund log show the numeric amount (for example, `15.00`).
 Missing price text does not block command execution or a refund attempt. The economy
 provider can still refuse the deposit.
 
@@ -229,7 +236,7 @@ If unload rejects the command task for a button that keeps the menu open, no com
 The module attempts to refund the price once, immediately if the global scheduler also
 rejects the refund task (UltiKits/UltiMenu#63).
 
-On UltiTools 7.8 the framework also suppresses a second left click on the same occupied
+For chest menus the framework also suppresses a second left click on the same occupied
 slot within 250 ms and does not dispatch double-click events on menu icons. Right clicks
 are not subject to that extra filter, but all button actions still share `click_cooldown_ms`
 (200 ms by default, 50–5000 ms). Players can arrange their own items below the display grid;
@@ -261,9 +268,10 @@ already have succeeded.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultimenu.menu.button-click | Handle a click on a placed button: a per-GUI-instance click debounce (`click_cooldown_ms`, shared across every button in that open inventory, not per-button, and continued in a menu the click opens), a check that the menus were not reloaded since this one was opened, a button-level permission check, then — for a button that sets `open-menu` — resolution of the target menu and the access check on it, then, if `price` > 0, a check that all the button's commands exist, and only then a Vault economy charge, followed by the button's configured player commands (as the clicking player) and console commands (as console), with `{player}` substituted first, in the order listed. If a player task retires, only the next global tick can safely issue the refund. If unload prevents that tick or the fallback runs off the server thread, the log gives the account and amount for manual recovery. For a refund of skipped commands, the success and refusal logs say the commands did not run when the provider formats the amount normally. If formatting fails after a successful deposit, the log reports the refund and the formatting error. Commands run outside the inventory-click event and after the menu has closed when this button closes it. The sub-menu step sits where it does deliberately: every access refusal is decided before charging or dispatching commands (see this section's preamble) | gui | click a placed button inside an open custom menu | n/a | n/a | player | brief | CustomMenuGui#handleButtonClick |
-| ultimenu.menu.render | Show the menu's configured buttons in their declared slots, with `{player}`, optional PlaceholderAPI expansion, `&` color codes and legacy italics in names and lore, and custom model data when set. Without PlaceholderAPI, `%...%` tokens remain literal. Permissions are checked by the opening route before the screen is built | gui | open any menu (`/menu <name>`, `/menu open <name>`, or a bound item) | n/a | n/a | player | brief | MenuScreens#open, CustomMenuGui#build |
-| ultimenu.menu.submenu-open | `open-menu` closes the parent and opens the named menu after the button's configured commands. Navigation always closes the parent, regardless of the button's `close-on-click`. Like command and bound-item opening, it checks `ultikits.menu.use` and the destination's own `permission`, never the parent's. A missing or forbidden destination leaves the parent open and triggers neither charging nor commands. A destination reloaded after the click was accepted is not opened, and the player is asked to open the menu again | gui | click a button configured with `open-menu` | ultikits.menu.use (+ the sub-menu's `permission` when set) | n/a | player | detailed | CustomMenuGui#handleButtonClick |
+| ultimenu.menu.button-click | Handle a click on a placed button: a per-GUI-instance click debounce (`click_cooldown_ms`, shared across every button in that open inventory, not per-button, and continued in a menu the click opens), a check that the menus were not reloaded since this one was opened, a button-level permission check, then — for a button that sets `open-menu` — resolution of the target menu and the access check on it, then, if `price` > 0, a check that all the button's commands exist, and only then a Vault economy charge, followed by the button's configured player commands (as the clicking player) and console commands (as console), with `{player}` substituted first, in the order listed. If a player task retires, only the next global tick can safely issue the refund. If unload prevents that tick or the fallback runs off the server thread, the log gives the account and amount for manual recovery. For a refund of skipped commands, the success and refusal logs say the commands did not run when the provider formats the amount normally. The framework supplies a two-decimal fallback if the provider cannot format the amount. Commands run outside the inventory-click event and after the chest has closed when this button closes it. The sub-menu step sits where it does deliberately: every access refusal is decided before charging or dispatching commands (see this section's preamble) | gui | click a placed button inside an open custom menu | n/a | n/a | player | brief | MenuActions#click |
+| ultimenu.menu.render | Show chest buttons in their declared slots, with `{player}`, optional PlaceholderAPI expansion, `&` color codes and legacy italics in names and lore, and custom model data when set. Without PlaceholderAPI, `%...%` tokens remain literal. Permissions are checked by the opening route before the screen is built | gui | open any menu (`/menu <name>`, `/menu open <name>`, or a bound item) | n/a | n/a | player | brief | MenuScreens#open, CustomMenuGui#build |
+| ultimenu.menu.submenu-open | `open-menu` closes the parent and opens the named menu after the button's configured commands. Navigation takes precedence over `close-on-click`. Modern dialogs keep a return path to modern parents. Like command and bound-item opening, it checks `ultikits.menu.use` and the destination's own `permission`, never the parent's. A missing or forbidden destination leaves the parent open and triggers neither charging nor commands. A destination reloaded after the click was accepted is not opened, and the player is asked to open the menu again | gui | click a button configured with `open-menu` | ultikits.menu.use (+ the sub-menu's `permission` when set) | n/a | player | detailed | MenuActions#click |
+| ultimenu.menu.modern | Automatically arrange ordinary and featured cards, repeat section headings, show locked options, price and command outcomes, substitute missing icons, paginate text and allow a return to the original page. Plain dialogs carry the same information and actions. | gui | Open a file with `style: modern` | ultikits.menu.use (+ menu permission) | n/a | player | detailed | MenuScreens#open, ModernMenu#select, MenuPanel#draw, MenuPages#pack, MenuArt#icon, MenuView#buildPlain |
 
 ## Configuration
 
@@ -271,17 +279,16 @@ already have succeeded.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultimenu.config.config.click_cooldown_ms | Global per-GUI-instance click debounce, shared by every button in one open menu (not one debounce timer per button) and continued in a menu that a button opens | config | `config/config.yml: click_cooldown_ms (default: 200, range 50-5000)` | n/a | n/a | admin | brief | CustomMenuGui#handleButtonClick |
+| ultimenu.config.config.click_cooldown_ms | Global per-GUI-instance click debounce, shared by every button in one open menu (not one debounce timer per button) and continued in a menu that a button opens | config | `config/config.yml: click_cooldown_ms (default: 200, range 50-5000)` | n/a | n/a | admin | brief | MenuActions#click |
 
 ### Menu-definition format (runtime-parsed, not annotation-bound)
 
-Every key `MenuServiceImpl#parseMenuFile`/`#parseButton` reads from a menu definition file, at the
-`menu-definition` format name explained in the Conventions section above. 19 rows: 8 top-level menu
-keys (one of them, `command`, removed in 6.3.0 and read only to report that a file still carries it),
-11 per-button keys (a menu's `buttons` map may hold any number of entries, each parsed
-identically). Defaults below are this parser's own fallback when a key is absent — NOT necessarily
-the shipped `menus/example.yml`'s own values, which are also given per row for the one row where
-they differ meaningfully.
+The 29 rows cover 15 menu settings (including the removed `command` key), two
+section fields and 12 button settings. A section uses the same button format as
+the top-level map. Modern menus ignore chest `size` and `position`. The parser
+warns on unknown modern keys. See [Modern menus](docs/modern-menus.md) for defaults
+and recovery behavior. New installations include a localized `quick.yml` alongside
+the chest example.
 
 The shipped example is copied into a `menus/` folder the module creates on its first start, in the
 console's language: `fallback-language`, or `language` when that is `auto`. When both
@@ -296,6 +303,16 @@ or menu file (`UltiKits/UltiMenu#84`). An existing `menus/` folder is never touc
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
+| ultimenu.config.menu-definition.style | Only `modern` opens a dialog. Other nonempty values warn and use a chest. | config | `menus/<name>.yml: style (default: chest)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
+| ultimenu.config.menu-definition.subtitle | Optional second line under the title. | config | `menus/<name>.yml: subtitle (default: absent)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
+| ultimenu.config.menu-definition.info | Optional right-aligned display text, refreshed on redraw. | config | `menus/<name>.yml: info (default: absent)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
+| ultimenu.config.menu-definition.theme | Select snow, apricot, blossom, mint or a quoted RGB hex color. | config | `menus/<name>.yml: theme (default: snow)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
+| ultimenu.config.menu-definition.scene | Select lift, harbor, grove or none. Long headings take precedence. | config | `menus/<name>.yml: scene (default: lift)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
+| ultimenu.config.menu-definition.text | Wrapped help or rules. Valid buttons take precedence. | config | `menus/<name>.yml: text (default: empty)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
+| ultimenu.config.menu-definition.sections | Named groups in declaration order after any top-level buttons. | config | `menus/<name>.yml: sections (default: empty)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
+| ultimenu.config.menu-definition.sections.title | Optional group heading, repeated on continued pages. | config | `menus/<name>.yml: sections.<id>.title (default: absent)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
+| ultimenu.config.menu-definition.sections.buttons | Group buttons with independent IDs in file order. | config | `menus/<name>.yml: sections.<id>.buttons (default: empty)` | n/a | n/a | admin | brief | MenuServiceImpl#readButtons |
+| ultimenu.config.menu-definition.buttons.featured | Give this action a full row and a ticket stub when the price fits. | config | `menus/<name>.yml: buttons.<id>.featured (default: false)` | n/a | n/a | admin | brief | MenuServiceImpl#readButtons |
 | ultimenu.config.menu-definition.bind-item | Item type (Bukkit `Material` name, case-insensitive) that, held in either hand, triggers opening this menu on right-click; an unrecognized material name is ignored with a warning (parsed as absent, `bindItem` stays `null`, no binding for that menu) | config | `menus/<name>.yml: bind-item (default: unset — no binding)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
 | ultimenu.config.menu-definition.bind-lore | A single string that must appear as a substring of at least one (color-stripped) lore line on the held item for the bind to trigger; unset means lore is not checked. A list, a block or an unquoted date is reported and its converted text is still used; no item is likely to match that text, so the item does not open the menu (`UltiKits/UltiMenu#98`) | config | `menus/<name>.yml: bind-lore (default: unset — lore not checked)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
 | ultimenu.config.menu-definition.bind-name | The held item's (color-stripped) display name must exactly equal this value for the bind to trigger; unset means display name is not checked. A list, a block or an unquoted date is reported and its converted text is still used; no item is likely to match that text, so the item does not open the menu (`UltiKits/UltiMenu#98`) | config | `menus/<name>.yml: bind-name (default: unset — name not checked)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
@@ -312,7 +329,7 @@ or menu file (`UltiKits/UltiMenu#84`). An existing `menus/` folder is never touc
 | ultimenu.config.menu-definition.buttons.price | Vault currency amount withdrawn from the clicking player before running the button's commands; `0` (the default) skips the economy check entirely — no Vault dependency, no balance check, for a free button. Loading and reloading warn and skip a button whose price is present but not a finite number, such as `"500"`, `$500`, `1,000`, `.nan` or `.inf` (`UltiKits/UltiMenu#87`). A negative number charges nothing, like `0` | config | `menus/<name>.yml: buttons.<id>.price (default: 0.0 — no charge)` | n/a | n/a | admin | brief | MenuServiceImpl#parseButton |
 | ultimenu.config.menu-definition.command | Removed in 6.3.0 (`UltiKits/UltiMenu#12`). The key used to be parsed and stored on the menu definition and read by nothing — no command was ever registered from it, so a value such as the old shipped example's `servermenu` never created a `/servermenu` command. It is no longer parsed into the menu definition, and the shipped `menus/example.yml` no longer sets it. Without the new opt-in, a menu opens through `/menu <name>`, `/menu open <name>`, a matching bound item, or another menu's `open-menu` button (see `ultimenu.menu.submenu-open`); an explicit new `open-command` opt-in provides a dedicated command (`UltiKits/UltiMenu#23`), without reactivating this legacy key. The parser still reads the key for one purpose: when a menu file carries it at the top level with a value, every load of that file — each start and each `/menu reload`, before the file's own validation, so also for a file that then fails to load — logs one WARNING — under `language: en` it contains `UltiMenu: 'command' in <that file's path> no longer has any effect and can be deleted from the file` (the line comes from the language catalogue, so under `language: zh` it is Chinese, still naming `'command'` and the path) — which also names where a menu is opened instead and cites `UltiKits/UltiMenu#23` and `UltiKits/UltiMenu#12`. One line per file that carries the key; nothing for a file that does not. It does not fire on `/ul reload`: that runs the framework's own reload, which never re-parses menu files, so only a start or `/menu reload` shows it. That trigger is why this report is catalogued on the key's own row rather than as a `lifecycle.removed-key-warning` row like the other modules', whose checks do run on `/ul reload`. Not seen: a key written with no value or a YAML null (`command:`, `command: null`, `command: ~`), which Bukkit's loader drops and which always read back as absent; and a `command` key nested under a button, which is not this key | config | `menus/<name>.yml: command (removed — no effect; a file still carrying it is reported at every load)` | n/a | n/a | admin | detailed | MenuServiceImpl#warnIfRemovedKeysPresent |
 | ultimenu.config.menu-definition.open-command | Optional dedicated command label: ASCII letter followed by at most 31 ASCII letters/digits/underscores/hyphens, normalized to lowercase with Locale.ROOT, no slash/namespace/whitespace. Absent/null/empty disables it; any other type or invalid value warns with key and actual filename and disables only the binding. The legacy `command` key stays inert and its warning now directs operators to this explicit opt-in. Examples contain only a commented binding; existing files are never rewritten | config | `menus/<name>.yml: open-command (default: absent — no binding)` | n/a | n/a | admin | detailed | MenuServiceImpl#parseMenuFile |
-| ultimenu.config.menu-definition.permission | Permission required to open this menu. Read here by `MenuServiceImpl#parseMenuFile`; applied by `MenuAccess#allowOpen`, which is the single rule all three open paths call before the GUI is constructed — the command paths (`MenuCommands#openMenuByName`), the bound-item path (`ItemBindListener#tryOpenMenuForItem`), and a parent menu's `open-menu` button (`CustomMenuGui#handleButtonClick`). That rule is `ultikits.menu.use` AND this key when it is set, so an unset or empty key means "any player holding `ultikits.menu.use`", never "any player at all". The two refusals are different lines: a missing `ultikits.menu.use` gives `menu.error.no_permission_base`, which names that node ("You don't have permission to open this menu: you need ultikits.menu.use."), and a missing per-menu node gives `menu.error.no_permission_open` ("You don't have permission to open this menu!"), so an operator can tell which one to grant (`UltiKits/UltiMenu#21`). Before `UltiKits/UltiMenu#14` and `UltiKits/UltiMenu#15` were fixed the three paths disagreed: only the command path required `ultikits.menu.use` (through `MenuCommands`'s class-level `@CmdExecutor`, which gates that class and nothing else), the bound-item path checked this key alone, and the `open-menu` path checked neither. A list, a block or an unquoted date is reported and its converted text is still used, so players are still refused (`UltiKits/UltiMenu#98`) | config | `menus/<name>.yml: permission (default: unset — no per-menu check beyond the base node, on any path)` | n/a | n/a | admin | detailed | MenuServiceImpl#parseMenuFile |
+| ultimenu.config.menu-definition.permission | Permission required to open this menu. Read here by `MenuServiceImpl#parseMenuFile`; applied by `MenuAccess#allowOpen`, which is the single rule all three open paths call before the GUI is constructed — the command paths (`MenuCommands#openMenuByName`), the bound-item path (`ItemBindListener#tryOpenMenuForItem`), and a parent menu's `open-menu` button (`MenuActions#click`). That rule is `ultikits.menu.use` AND this key when it is set, so an unset or empty key means "any player holding `ultikits.menu.use`", never "any player at all". The two refusals are different lines: a missing `ultikits.menu.use` gives `menu.error.no_permission_base`, which names that node ("You don't have permission to open this menu: you need ultikits.menu.use."), and a missing per-menu node gives `menu.error.no_permission_open` ("You don't have permission to open this menu!"), so an operator can tell which one to grant (`UltiKits/UltiMenu#21`). Before `UltiKits/UltiMenu#14` and `UltiKits/UltiMenu#15` were fixed the three paths disagreed: only the command path required `ultikits.menu.use` (through `MenuCommands`'s class-level `@CmdExecutor`, which gates that class and nothing else), the bound-item path checked this key alone, and the `open-menu` path checked neither. A list, a block or an unquoted date is reported and its converted text is still used, so players are still refused (`UltiKits/UltiMenu#98`) | config | `menus/<name>.yml: permission (default: unset — no per-menu check beyond the base node, on any path)` | n/a | n/a | admin | detailed | MenuServiceImpl#parseMenuFile |
 | ultimenu.config.menu-definition.size | Inventory row count × 9, validated to be 9-54 and an exact multiple of 9; a file with an invalid size is rejected entirely (logged warning, the whole menu fails to load — no partial load). A value that is not a number, such as `"54"`, is reported with the value and the positions that remain valid, and the menu loads with 27 slots (`UltiKits/UltiMenu#91`) | config | `menus/<name>.yml: size (default: 27, valid range 9-54, multiple of 9)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
 | ultimenu.config.menu-definition.title | The menu's inventory title, `&`-color-coded and `{player}`-resolved before display; a PlaceholderAPI token resolves ONLY IF PlaceholderAPI is installed (see `ultimenu.menu.render`'s own note). A list, a block or an unquoted date is reported and its converted text is still used, so the menu shows that text (`UltiKits/UltiMenu#98`) | config | `menus/<name>.yml: title (default: unset — shown as the language file's default title, Menu under language: en and 菜单 under language: zh, resolved each time the menu is shown)` | n/a | n/a | admin | brief | MenuServiceImpl#parseMenuFile |
 

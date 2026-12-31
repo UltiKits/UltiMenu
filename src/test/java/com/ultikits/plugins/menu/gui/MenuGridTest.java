@@ -906,7 +906,7 @@ class MenuGridTest {
         assertThat(executions).hasValue(purchases);
         assertThat(deposits).hasValue(0);
         assertThat(balance).hasValue(initialBalance - 15 * purchases);
-        new MessageAssertions(messages).assertMessage(player, messages.key(notice), Arg.string("price", "15.0"));
+        new MessageAssertions(messages).assertMessage(player, messages.key(notice), Arg.string("price", "15.00"));
     }
 
     @Test
@@ -1009,7 +1009,7 @@ class MenuGridTest {
             assertThat(withdrawals).hasValue(1);
             assertThat(deposits).hasValue(1);
             assertThat(balance).hasValue(100);
-            assertThat(log.messages(Level.WARNING)).containsExactly("Refunded 15.0 to " + player.getName()
+            assertThat(log.messages(Level.WARNING)).containsExactly("Refunded " + (nullOnRefund ? "15.00" : "15.0") + " to " + player.getName()
                     + ": the button commands in menu click-grid did not run.");
         }
     }
@@ -1245,7 +1245,7 @@ class MenuGridTest {
         assertThat(executions).hasValue(purchases);
         assertThat(deposits).hasValue(0);
         assertThat(balance).hasValue(funds - 15 * purchases);
-        new MessageAssertions(messages).assertMessage(player, messages.key(notice), Arg.string("price", "15.0"));
+        new MessageAssertions(messages).assertMessage(player, messages.key(notice), Arg.string("price", "15.00"));
     }
 
     /** Review of #51: a provider that throws while depositing or formatting still leaves exactly one warning. */
@@ -1283,10 +1283,11 @@ class MenuGridTest {
             String expected = failing.equals("deposit")
                     ? "Could not refund 15.0 to " + player.getName() + " (menu click-grid): the economy failed with "
                             + failure + ". Not retried."
-                    : "Refunded 15.0 to " + player.getName() + " (menu click-grid); the economy could not format"
-                            + " the amount: " + failure + ".";
+                    // Since 7.10 the public API supplies a two-decimal fallback if formatting fails.
+                    : "Refunded 15.00 to " + player.getName() + ": the button commands in menu click-grid did not run.";
             assertThat(log.messages(Level.WARNING)).containsExactly(expected);
-            assertThat(log.thrown(Level.WARNING)).containsExactly(failure);
+            if (failing.equals("deposit")) assertThat(log.thrown(Level.WARNING)).containsExactly(failure);
+            else assertThat(log.thrown(Level.WARNING)).doesNotContain(failure);
         }
     }
 

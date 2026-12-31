@@ -13,6 +13,13 @@ import java.util.function.UnaryOperator;
 @Data
 public class MenuDefinition {
     private String fileName;
+    private boolean modern;
+    private String subtitle = "";
+    private String info = "";
+    private String scene = "lift";
+    private String theme = "snow";
+    private String text = "";
+    private Map<String, String> sections = new LinkedHashMap<>();
     private int size = 27;
     /** The title the menu file sets, or {@code null} when it sets none (see {@link #displayTitle}). */
     private String title = null;

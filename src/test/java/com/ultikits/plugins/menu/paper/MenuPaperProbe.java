@@ -65,6 +65,7 @@ public final class MenuPaperProbe extends JavaPlugin {
                 .filter(candidate -> "UltiTools-Menu".equals(candidate.getPluginName())).findFirst().orElseThrow();
         var loader = module.getClass().getClassLoader();
         var guiType = loader.loadClass("com.ultikits.plugins.menu.gui.CustomMenuGui");
+        var actionsType = loader.loadClass("com.ultikits.plugins.menu.gui.MenuActions");
         var menuType = loader.loadClass("com.ultikits.plugins.menu.model.MenuDefinition");
         var serviceType = loader.loadClass("com.ultikits.plugins.menu.services.MenuService");
         var beans = module.getBeanRegistry();
@@ -124,7 +125,7 @@ public final class MenuPaperProbe extends JavaPlugin {
         var services = getServer().getServicesManager();
         try {
             services.register(Economy.class, economy, this, ServicePriority.Normal);
-            var placeholder = guiType.getDeclaredMethod("parsePlaceholders", Player.class, String.class);
+            var placeholder = actionsType.getDeclaredMethod("parsePlaceholders", Player.class, String.class);
             placeholder.setAccessible(true);
             Object rendered = placeholder.invoke(null, player, "{player} %ultimenuprobe_value%");
 
@@ -136,9 +137,11 @@ public final class MenuPaperProbe extends JavaPlugin {
             var gui = (DeclarativeGui) constructor.newInstance(beans.getBean(UiService.class), beans.getBean(Scheduler.class),
                     beans.getBean(Messages.class), new PluginLogger(getName(), getLogger()), player, menu, service, 200);
             verifyIcons(gui, player, beans.getBean(ItemRenderer.class));
-            var charge = guiType.getDeclaredMethod("charge", Player.class, double.class);
+            var actions = guiType.getDeclaredField("actions");
+            actions.setAccessible(true);
+            var charge = actionsType.getDeclaredMethod("charge", Player.class, double.class);
             charge.setAccessible(true);
-            Object charged = charge.invoke(gui, player, 15.0);
+            boolean charged = charge.invoke(actions.get(gui), player, 15.0) == null;
             return rendered + " | charged=" + charged + " | withdrawals=" + withdrawals.get()
                     + " | balance=" + balance.get() + " | " + String.join("; ", received) + " | icons=verified";
         } finally {

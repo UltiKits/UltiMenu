@@ -7,8 +7,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [5.0.0] - 2026-12-31
 
-UltiMenu 5.0.0 requires UltiTools-API 7.15.0 or later. Upgrade UltiTools first, then stop
-the server, back up your UltiMenu files, replace the UltiMenu JAR and start the server.
+UltiMenu 5.0.0 requires UltiTools-API 7.15.0 or later. Stop the server and back up
+your configuration and data. Replace both the UltiTools and UltiMenu JARs, then start the server.
 No settings or saved data need migration from 4.0.3. If you skipped any releases, first
 read the sections you missed in order, especially 3.0.0 and 4.0.0 when upgrading from
 before 4.0.0, followed by 4.0.1, 4.0.2 and 4.0.3 in the
@@ -26,7 +26,8 @@ before 4.0.0, followed by 4.0.1, 4.0.2 and 4.0.3 in the
 
 ### Optional resource pack
 
-After a modern menu first appears, players may see a resource pack prompt on later joins.
+Once anyone on the server opens an UltiTools panel or non-form dialog for the first time,
+players may see a resource pack prompt on subsequent joins. Modern menus count, but chest menus do not.
 Players who decline can still use plain dialogs. To disable the prompt and use plain dialogs
 for everyone, open `plugins/UltiTools/config.yml` and set `mode` under `dialog-panel` to
 `"off"`. If you upgraded from an older framework and the section is missing, add it
@@ -46,8 +47,8 @@ yourself. Save the file and run `/ul reload`.
 
 ### 升级说明
 
-UltiMenu 5.0.0 需要 UltiTools-API 7.15.0 或更高版本。请先升级 UltiTools，再停服、备份
-UltiMenu 文件、替换 UltiMenu JAR 并启动服务器。从 4.0.3 升级无需迁移设置或已保存的数据。
+UltiMenu 5.0.0 需要 UltiTools-API 7.15.0 或更高版本。请先停服，备份配置和数据，
+再替换 UltiTools 和 UltiMenu 两个 JAR，然后启动服务器。从 4.0.3 升级无需迁移设置或已保存的数据。
 如果跳过了版本，请先按顺序阅读[更新日志](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md)中跳过的章节。
 从 4.0.0 以前升级时，尤其要留意 3.0.0 和 4.0.0，再依次查看 4.0.1、4.0.2 和 4.0.3。
 
@@ -61,7 +62,8 @@ UltiMenu 文件、替换 UltiMenu JAR 并启动服务器。从 4.0.3 升级无�
 
 ### 可选材质包
 
-首次显示现代菜单后，玩家以后进服时可能看到材质包提示。拒绝后仍可使用普通对话框。
+服务器上首次有人打开 UltiTools 面板或非表单对话框后，玩家再次进服时才可能看到材质包提示。
+现代菜单会触发这一机制，箱子菜单不会。拒绝后仍可使用普通对话框。
 要关闭提示并让所有玩家使用普通对话框，请在 `plugins/UltiTools/config.yml` 中将
 `dialog-panel` 下的 `mode` 设为 `"off"`。从旧版框架升级后，如果配置中缺少这一节，请手动添加。
 保存文件后执行 `/ul reload`。

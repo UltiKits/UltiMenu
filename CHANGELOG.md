@@ -17,7 +17,7 @@ before 4.0.0, followed by 4.0.1, 4.0.2 and 4.0.3 in the
 ### Modern menus
 
 - Existing chest menus work unchanged and keep their slots. Add `style: modern` to each
-  file you want to switch. [Modern menus](docs/modern-menus.md) arrange buttons in file
+  file you want to switch. [Modern menus](https://github.com/UltiKits/UltiMenu/blob/v5.0.0/docs/modern-menus.md) arrange buttons in file
   order and support automatic pagination, sections, featured buttons and text pages.
   New installations include `quick.yml`. Try it with `/menu quick`.
 - **Paid buttons charge on click without a confirmation screen.**
@@ -27,8 +27,10 @@ before 4.0.0, followed by 4.0.1, 4.0.2 and 4.0.3 in the
 ### Optional resource pack
 
 After a modern menu first appears, players may see a resource pack prompt on later joins.
-Players who decline can still use plain dialogs. Set `dialog-panel.mode` to `"off"` in
-the framework configuration to disable the prompt and use plain dialogs for everyone.
+Players who decline can still use plain dialogs. To disable the prompt and use plain dialogs
+for everyone, open `plugins/UltiTools/config.yml` and set `mode` under `dialog-panel` to
+`"off"`. If you upgraded from an older framework and the section is missing, add it
+yourself. Save the file and run `/ul reload`.
 
 ### New keys for custom translations
 
@@ -51,7 +53,7 @@ UltiMenu 文件、替换 UltiMenu JAR 并启动服务器。从 4.0.3 升级无�
 
 ### 现代菜单
 
-- 旧箱子菜单不用改，原有格位和功能照旧。要启用[现代菜单](docs/modern-menus.md)，在每个要切换的文件里写
+- 旧箱子菜单不用改，原有格位和功能照旧。要启用[现代菜单](https://github.com/UltiKits/UltiMenu/blob/v5.0.0/docs/modern-menus.md)，在每个要切换的文件里写
   `style: modern`。按钮按文件顺序自动排版、分页，支持分区、主推按钮和文字页。
   新安装附带 `quick.yml`，可用 `/menu quick` 试用。
 - **点击收费按钮直接扣款，没有确认页。**
@@ -60,7 +62,9 @@ UltiMenu 文件、替换 UltiMenu JAR 并启动服务器。从 4.0.3 升级无�
 ### 可选材质包
 
 首次显示现代菜单后，玩家以后进服时可能看到材质包提示。拒绝后仍可使用普通对话框。
-将框架配置的 `dialog-panel.mode` 设为 `"off"` 可关闭提示，让所有玩家使用普通对话框。
+要关闭提示并让所有玩家使用普通对话框，请在 `plugins/UltiTools/config.yml` 中将
+`dialog-panel` 下的 `mode` 设为 `"off"`。从旧版框架升级后，如果配置中缺少这一节，请手动添加。
+保存文件后执行 `/ul reload`。
 
 ### 自定义翻译新增键
 

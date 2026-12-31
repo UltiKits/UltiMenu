@@ -5,18 +5,80 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [5.0.0] - 2026-12-31
 
-- Add [modern menus](docs/modern-menus.md) with automatic layout, sections, featured buttons,
-  text pages and plain dialogs. Set `style: modern` per file. Existing chest menus keep their
-  slots. Paid buttons charge on click. New installations include `quick.yml`.
-- After a modern menu first appears, players may see an optional resource pack prompt on
-  later joins. Set `dialog-panel.mode` to `"off"` in the framework configuration to disable
-  the prompt and use plain dialogs. Requires UltiTools-API 7.15.0 or later.
-- 新增现代菜单，单个文件写 `style: modern` 即可自动排版、分区和分页，支持主推按钮和文字页。
-  旧菜单仍用箱子，点击收费按钮直接扣款。新安装附带 `quick.yml`。
-- 首次显示现代菜单后，玩家以后进服时可能看到可选材质包提示。将框架配置的
-  `dialog-panel.mode` 设为 `"off"` 可关闭提示并统一使用普通对话框。需要 UltiTools-API 7.15.0 或更高版本。
+UltiMenu 5.0.0 requires UltiTools-API 7.15.0 or later. Stop the server and back up
+your configuration and data. Replace both the UltiTools and UltiMenu JARs, then start the server.
+No settings or saved data need migration from 4.0.3. If you skipped any releases, first
+read the sections you missed in order, especially 3.0.0 and 4.0.0 when upgrading from
+before 4.0.0, followed by 4.0.1, 4.0.2 and 4.0.3 in the
+[upgrade history](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md).
+
+### Modern menus
+
+- Existing chest menus work unchanged and keep their slots. Add `style: modern` to each
+  file you want to switch. [Modern menus](https://github.com/UltiKits/UltiMenu/blob/v5.0.0/docs/modern-menus.md) arrange buttons in file
+  order and support automatic pagination, sections, featured buttons and text pages.
+  New installations include `quick.yml`. Try it with `/menu quick`.
+- **Paid buttons charge on click without a confirmation screen.**
+- If a command opens another dialog, keep the default `close-on-click: true` and omit
+  `open-menu` so the menu does not redraw over the new dialog.
+
+### Optional resource pack
+
+Once anyone on the server opens an UltiTools panel or non-form dialog for the first time,
+players may see a resource pack prompt on subsequent joins. Modern menus count, but chest menus do not.
+Players who decline can still use plain dialogs. To disable the prompt and use plain dialogs
+for everyone, open `plugins/UltiTools/config.yml` and set `mode` under `dialog-panel` to
+`"off"`. If you upgraded from an older framework and the section is missing, add it
+yourself. Save the file and run `/ul reload`.
+
+### New keys for custom translations
+
+- `menu.economy.cancelled_refunded`, `menu.economy.cancelled_uncertain`, `menu.log.ignored`
+- `menu.panel.paid`, `menu.panel.sent`, `menu.panel.failed`
+- `menu.panel.failed_paid`, `menu.panel.uncharged`, `menu.panel.locked`
+- `menu.panel.missing`, `menu.panel.poor`, `menu.panel.offline`
+- `menu.panel.empty`, `menu.panel.later`, `menu.panel.back`
+- `menu.panel.next`, `menu.panel.more`, `menu.panel.previous`
+- `menu.panel.enter`, `menu.panel.select`, `menu.panel.total`
+- `menu.panel.model`, `menu.panel.link`, `menu.panel.price`
+- `menu.panel.leave`
+
+### 升级说明
+
+UltiMenu 5.0.0 需要 UltiTools-API 7.15.0 或更高版本。请先停服，备份配置和数据，
+再替换 UltiTools 和 UltiMenu 两个 JAR，然后启动服务器。从 4.0.3 升级无需迁移设置或已保存的数据。
+如果跳过了版本，请先按顺序阅读[更新日志](https://github.com/UltiKits/UltiMenu/blob/v4.0.3/CHANGELOG.md)中跳过的章节。
+从 4.0.0 以前升级时，尤其要留意 3.0.0 和 4.0.0，再依次查看 4.0.1、4.0.2 和 4.0.3。
+
+### 现代菜单
+
+- 旧箱子菜单不用改，原有格位和功能照旧。要启用[现代菜单](https://github.com/UltiKits/UltiMenu/blob/v5.0.0/docs/modern-menus.md)，在每个要切换的文件里写
+  `style: modern`。按钮按文件顺序自动排版、分页，支持分区、主推按钮和文字页。
+  新安装附带 `quick.yml`，可用 `/menu quick` 试用。
+- **点击收费按钮直接扣款，没有确认页。**
+- 如果按钮命令会打开其他对话框，请保留默认的 `close-on-click: true`，并省略 `open-menu`，避免菜单刷新时盖住新对话框。
+
+### 可选材质包
+
+服务器上首次有人打开 UltiTools 面板或非表单对话框后，玩家再次进服时才可能看到材质包提示。
+现代菜单会触发这一机制，箱子菜单不会。拒绝后仍可使用普通对话框。
+要关闭提示并让所有玩家使用普通对话框，请在 `plugins/UltiTools/config.yml` 中将
+`dialog-panel` 下的 `mode` 设为 `"off"`。从旧版框架升级后，如果配置中缺少这一节，请手动添加。
+保存文件后执行 `/ul reload`。
+
+### 自定义翻译新增键
+
+- `menu.economy.cancelled_refunded`, `menu.economy.cancelled_uncertain`, `menu.log.ignored`
+- `menu.panel.paid`, `menu.panel.sent`, `menu.panel.failed`
+- `menu.panel.failed_paid`, `menu.panel.uncharged`, `menu.panel.locked`
+- `menu.panel.missing`, `menu.panel.poor`, `menu.panel.offline`
+- `menu.panel.empty`, `menu.panel.later`, `menu.panel.back`
+- `menu.panel.next`, `menu.panel.more`, `menu.panel.previous`
+- `menu.panel.enter`, `menu.panel.select`, `menu.panel.total`
+- `menu.panel.model`, `menu.panel.link`, `menu.panel.price`
+- `menu.panel.leave`
 
 ## [4.0.3] - 2026-12-25
 

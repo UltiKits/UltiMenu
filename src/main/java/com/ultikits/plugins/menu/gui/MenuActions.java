@@ -13,6 +13,8 @@ import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Ack;
+import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.utils.EconomyUtils;
@@ -148,7 +150,7 @@ final class MenuActions {
         MenuDefinition nextMenu = target;
         if (!menu.isModern() && (target != null || button.isCloseOnClick())) {
             session.close();
-            return session.result().thenApply(ignored -> dispatch(playerCommands, consoleCommands, nextMenu, charge, session));
+            return session.result().thenApply(ignored -> dispatch(playerCommands, consoleCommands, nextMenu, charge, session, false));
         }
         if (charge.status == Status.NO_COMMANDS && nextMenu == null) {
             return done(charge.status);
@@ -156,14 +158,27 @@ final class MenuActions {
 
         // A retired or cancelled entity task cannot deliver the purchase (#50).
         var result = new CompletableFuture<Result>();
-        submitCommands(player, () -> result.complete(dispatch(playerCommands, consoleCommands, nextMenu, charge, session)))
-                .completion().whenComplete((ignored, failure) -> {
-                    Throwable cause = taskCause(failure);
-                    if (cause instanceof TaskRetiredException || cause instanceof CancellationException) {
-                        charge.refund(cause instanceof TaskRetiredException);
-                        result.complete(new Result(Status.CLOSED, null));
-                    } else if (cause != null) result.completeExceptionally(cause);
-                });
+        submitCommands(player, () -> {
+            // Let a command open its own dialog only after this screen has actually gone away.
+            // An earlier Escape, interruption or replacement still cancels the purchase.
+            if (menu.isModern() && button.isCloseOnClick() && nextMenu == null && session.isOpen()) {
+                session.close();
+                session.result().thenApply(outcome -> dispatch(playerCommands, consoleCommands, null, charge, session,
+                        outcome instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.CLOSED_BY_CODE))
+                        .whenComplete((value, error) -> {
+                            if (error != null) result.completeExceptionally(error);
+                            else result.complete(value);
+                        });
+            } else {
+                result.complete(dispatch(playerCommands, consoleCommands, nextMenu, charge, session, false));
+            }
+        }).completion().whenComplete((ignored, failure) -> {
+            Throwable cause = taskCause(failure);
+            if (cause instanceof TaskRetiredException || cause instanceof CancellationException) {
+                charge.refund(cause instanceof TaskRetiredException);
+                result.complete(new Result(Status.CLOSED, null));
+            } else if (cause != null) result.completeExceptionally(cause);
+        });
         return result;
     }
 
@@ -246,10 +261,10 @@ final class MenuActions {
     }
 
     private Result dispatch(List<String> playerCommands, List<String> consoleCommands, MenuDefinition nextMenu,
-                            Charge charge, UiSession<Ack> session) {
+                            Charge charge, UiSession<Ack> session, boolean closedForCommand) {
         Player player = viewer;
         Result closed = new Result(Status.CLOSED, null);
-        if (!player.isOnline() || menu.isModern() && (!session.isOpen() || player.isDead())) {
+        if (!player.isOnline() || menu.isModern() && (player.isDead() || !closedForCommand && !session.isOpen())) {
             charge.refund(false);
             return closed;
         }
@@ -387,7 +402,7 @@ final class MenuActions {
                 logger.warn(text(messages.key("menu.log.refund_pending"), String.valueOf(price), null));
                 return;
             }
-            boolean deposited;
+            boolean deposited = false;
             try {
                 if (!EconomyUtils.isAvailable()) {
                     logger.warn(text(messages.key("menu.log.refund_unavailable"), String.valueOf(price), null));
@@ -397,6 +412,11 @@ final class MenuActions {
             } catch (RuntimeException failure) {
                 warn(failure, messages.key("menu.log.refund_error"), String.valueOf(price));
                 return;
+            } finally {
+                if (menu.isModern() && viewer.isOnline()) {
+                    messages.send(viewer, deposited ? messages.key("menu.economy.cancelled_refunded")
+                            : messages.key("menu.economy.cancelled_uncertain"));
+                }
             }
             String amount;
             try {

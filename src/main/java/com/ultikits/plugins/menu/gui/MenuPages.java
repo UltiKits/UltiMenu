@@ -5,6 +5,9 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.layout.BuildScope;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.format.Style;
+import net.kyori.adventure.text.format.TextDecoration;
+
 import java.text.BreakIterator;
 import java.util.*;
 
@@ -30,12 +33,28 @@ final class MenuPages {
         else buttons();
     }
 
+    // Resolving even a tooltip with italic, underline or strikethrough forces plain fallback.
+    // Keep colors, bold, translation keys and line breaks. Plain dialogs use the untouched originals.
+    Text display(Text text) {
+        return scope.singleLine(panel(text));
+    }
+
+    static Text panel(Text text) {
+        return text instanceof Text.Literal l ? Text.literal(measurable(l.component())) : text;
+    }
+
+    private static Component measurable(Component component) {
+        component = component.style(Style.style().color(component.color())
+                .decoration(TextDecoration.BOLD, component.decoration(TextDecoration.BOLD)).build());
+        return component.children(component.children().stream().map(MenuPages::measurable).toList());
+    }
+
     Text counter() { return Text.plain((index + 1) + " / " + count); }
 
     private boolean mini(Card card) {
         return !card.paid() && !card.link() && card.lore() == null && !card.button().isFeatured()
                 && (card.button().getPermission() == null || card.button().getPermission().isEmpty())
-                && scope.width(card.name(), MEDIUM, true) <= 86;
+                && scope.width(display(card.name()), MEDIUM, true) <= 86;
     }
 
     int reserve(Card card) {
@@ -44,7 +63,7 @@ final class MenuPages {
 
     private boolean full(Card card) {
         return card.button().isFeatured() || reserve(card) > 70
-                || card.paid() && scope.width(card.name(), SMALL, true) > 105 - reserve(card);
+                || card.paid() && scope.width(display(card.name()), SMALL, true) > 105 - reserve(card);
     }
 
     private void buttons() {
@@ -63,7 +82,7 @@ final class MenuPages {
                     if (next.button().getSection().equals(card.button().getSection()) && !full(next)) i++;
                 }
                 boolean hero = card.button().isFeatured() && (!card.paid()
-                        || reserve(card) <= 49 && scope.width(card.name(), SMALL, true) <= 173);
+                        || reserve(card) <= 49 && scope.width(display(card.name()), SMALL, true) <= 173);
                 all.add(new Row(null, view.cards.subList(from, i), hero || roomy ? 36 : 27, hero));
             }
             if (roomy && all.size() * 36 > budget)
@@ -87,14 +106,13 @@ final class MenuPages {
         for (Row row : all) {
             String group = row.cards.getFirst().button().getSection();
             Text title = view.headings.get(group);
-            if (title != null && scope.plain(title).isBlank()) title = null;
+            if (title != null && scope.plain(display(title)).isBlank()) title = null;
             boolean first = !group.equals(last);
             // Hand-drawn item substitutes can take tens of rectangles each. Leave room for the header,
             // status badges and full tooltips, even when every slot would fit geometrically.
-            int cost = row.cards.stream().mapToInt(card -> MenuArt.iconLayers(card.button().getItem())
-                    + (card.button().getCustomModelData() > 0 ? 6 : 0)
-                    + (card.paid() ? 12 : 0) + (card.link() ? 5 : 0)).sum();
-            if (layers + cost > 220 || used + row.pitch + (first && title != null ? 18 : 0) > budget || buttons + row.cards.size() > 8) {
+            int cost = row.cards.stream().mapToInt(Card::layerCost).sum();
+            if ((used > 0 && layers + cost > 220) || used + row.pitch + (first && title != null ? 18 : 0) > budget
+                    || buttons + row.cards.size() > 8) {
                 pages.add(new ArrayList<>());
                 used = buttons = layers = 0;
                 first = true;
@@ -112,19 +130,19 @@ final class MenuPages {
         List<Line> all = new ArrayList<>();
         for (int i = 0; i < view.paragraphs.size(); i++) {
             Text text = view.paragraphs.get(i);
-            boolean heading = (i == 0 || scope.plain(view.paragraphs.get(i - 1)).isBlank())
-                    && i + 1 < view.paragraphs.size() && !scope.plain(view.paragraphs.get(i + 1)).isBlank()
-                    && scope.width(text, BODY, true) <= 120;
-            if (scope.width(text, BODY, heading) <= 245) all.add(new Line(text, heading));
+            boolean heading = (i == 0 || scope.plain(panel(view.paragraphs.get(i - 1))).isBlank())
+                    && i + 1 < view.paragraphs.size() && !scope.plain(panel(view.paragraphs.get(i + 1))).isBlank()
+                    && scope.width(display(text), BODY, true) <= 120;
+            if (scope.width(display(text), BODY, heading) <= 245) all.add(new Line(text, heading));
             else wrap(text, 245).forEach(part -> all.add(new Line(part, false)));
         }
         List<List<Line>> pages = new ArrayList<>();
         for (int i = 0; i < all.size();) {
-            if (scope.plain(all.get(i).text).isBlank()) { i++; continue; }
+            if (scope.plain(panel(all.get(i).text)).isBlank()) { i++; continue; }
             int end = Math.min(all.size(), i + 9);
             if (end < all.size() && all.get(end - 1).heading) end--;
             int stop = end;
-            while (stop > i && scope.plain(all.get(stop - 1).text).isBlank()) stop--;
+            while (stop > i && scope.plain(panel(all.get(stop - 1).text)).isBlank()) stop--;
             pages.add(all.subList(i, stop));
             i = end;
         }
@@ -133,23 +151,23 @@ final class MenuPages {
         index = Math.min(view.page.index(), count - 1);
         lines.addAll(pages.get(index));
         footer |= count > 1 || view.feedback != null;
-        height = Math.clamp(54 + lines.size() * 9 + (footer ? 27 : 0), 108, 162);
+        height = Math.clamp(57 + lines.size() * 9 + (footer ? 24 : 0), 108, 162);
     }
 
     List<Text> wrap(Text text, int width) {
-        String plain = scope.plain(text);
+        String plain = scope.plain(panel(text));
         var all = new ArrayList<Text>();
         var words = BreakIterator.getLineInstance(scope.locale());
         var chars = BreakIterator.getCharacterInstance(scope.locale());
         words.setText(plain);
         chars.setText(plain);
-        Component source = scope.resolve().apply(text);
+        Component source = text instanceof Text.Literal l ? l.component() : scope.resolve().apply(text);
         int start = 0;
         while (start < plain.length()) {
             int end = start, word = start;
             for (int at = chars.following(start); at != BreakIterator.DONE; at = chars.next()) {
                 Text part = Text.literal(slice(source, start, at, new int[1]));
-                if (scope.width(part, BODY, false) > width && end > start) break;
+                if (scope.width(display(part), BODY, false) > width && end > start) break;
                 end = at;
                 if (words.isBoundary(at)) word = at;
             }

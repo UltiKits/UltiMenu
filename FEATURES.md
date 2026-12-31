@@ -173,8 +173,11 @@ undefined `HashMap` iteration order — `MenuServiceImpl#menus` is a plain `Hash
 Chest menus use the inventory grid. Each file with `style: modern` uses a dialog with
 at most eight options per page. The two views call the same button handler. Modern
 menus also recheck access to the current page. Their cooldown starts at action
-delivery and the framework guards repeated clicks during redraw. A dialog stays
-active during dispatch so a replacement window takes precedence. Returning from
+delivery and the framework guards repeated clicks during redraw. With the default
+`close-on-click: true` and no destination, the menu closes before dispatch. Earlier
+cancellation skips dispatch and requests a refund for a paid command. Online players
+see the refund outcome in chat. A button that keeps the menu open or links to another
+menu can cover a dialog opened directly by a command. Returning from
 a modern submenu restores the original page without dispatching its commands again.
 
 The GUI package

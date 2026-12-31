@@ -66,6 +66,7 @@ class OpenMenuReloadTest {
     private boolean withdrawFailure, refundFailure;
     private int withdrawals;
     private int deposits;
+    private Runnable duringCommand = () -> {};
 
     @BeforeEach
     void prepare(ServerMock server) throws IOException {
@@ -78,6 +79,7 @@ class OpenMenuReloadTest {
             @Override
             public boolean execute(CommandSender sender, String label, String[] arguments) {
                 executed.add(arguments[0]);
+                duringCommand.run();
                 if (arguments[0].equals("throw")) throw new IllegalStateException();
                 if (arguments[0].equals("false")) return false;
                 if (arguments[0].equals("replace")) server.dispatchCommand(player, "menu child");
@@ -318,6 +320,50 @@ class OpenMenuReloadTest {
                 .contains(expected.replace(" ", ""));
         assertThat(withdrawals).isEqualTo(1);
         assertThat(deposits).isEqualTo(refundFailure || scenario.equals("throw") ? 1 : 0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"paid", "escape", "disconnect", "death", "throw", "refundFailure", "withdraw", "stayOpen"})
+    void paidCommandHandoff(String scenario, TestDialogs dialogs) throws IOException {
+        var visible = new ArrayList<Boolean>();
+        Files.writeString(menus.resolve("child.yml"), "style: modern\ntitle: Child\ntext: Welcome\n");
+        duringCommand = () -> {
+            visible.add(dialogs.current(player).isPresent());
+            if (scenario.equals("paid")) server.dispatchCommand(player, "menu child");
+        };
+        withdrawFailure = scenario.equals("withdraw");
+        refundFailure = scenario.equals("refundFailure");
+        shop("style: modern", "price: 10", scenario);
+        if (!scenario.equals("stayOpen")) {
+            Path path = menus.resolve("shop.yml");
+            Files.writeString(path, Files.readString(path).replace("close-on-click: false", ""));
+        }
+        service.reload();
+        open("shop");
+        time.advanceTicks(4);
+        dialogs.clickName(player, "Book");
+        for (int i = 0; i < 4 && withdrawals == 0; i++) time.advanceTicks(1);
+        assertThat(withdrawals).isOne();
+        assertThat(executed).isEmpty();
+        switch (scenario) {
+            case "escape", "refundFailure", "stayOpen" -> dialogs.close(player);
+            case "death" -> player.setHealth(0);
+            case "disconnect" -> player.disconnect();
+        }
+        time.advanceTicks(12);
+        boolean ran = scenario.equals("paid") || scenario.equals("throw");
+        assertThat(executed).isEqualTo(ran ? List.of(scenario) : List.of());
+        assertThat(visible).isEqualTo(ran ? List.of(false) : List.of());
+        assertThat(withdrawals).isOne();
+        assertThat(deposits).isEqualTo(scenario.equals("paid") || withdrawFailure ? 0 : 1);
+        assertThat(balance).hasValue(scenario.equals("paid") || refundFailure ? 90 : 100);
+        if (scenario.equals("paid")) assertThat(dialogs.layout(player).orElseThrow().lines()).contains("Welcome");
+        if (scenario.equals("throw")) assertThat(dialogs.current(player)).isEmpty();
+        if (List.of("escape", "death", "stayOpen", "refundFailure").contains(scenario)) {
+            expect("menu.economy.charged", Arg.string("price", "10.0"));
+            expect(refundFailure ? "menu.economy.cancelled_uncertain" : "menu.economy.cancelled_refunded");
+            assertThat(player.nextComponentMessage()).isNull();
+        }
     }
 
     @Test

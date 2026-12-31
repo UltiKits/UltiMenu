@@ -16,21 +16,30 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 import static com.ultikits.plugins.menu.gui.MenuArt.*;
 
 /** Expand placeholders and snapshot previews in UiPage.view on the viewer thread, never while measuring. */
 final class MenuView implements UiComponent<Action> {
-    record Card(ButtonDefinition button, Text name, Text lore, Text reason, Text hint, Action action, boolean offline) {
+    record Card(ButtonDefinition button, Text name, Text lore, Text reason, Text hint, Action action, boolean offline,
+                int hintBytes) {
         boolean paid() { return button.getPrice() > 0; }
         boolean link() { return present(button.getOpenMenu()); }
         String amount() { return price(button); }
+
+        // Estimate the target, tooltip and badges in equivalent drawing layers for pagination.
+        int layerCost() {
+            return MenuArt.iconLayers(button.getItem()) + 4 + hintBytes / 32
+                    + (button.getCustomModelData() > 0 ? 10 : 0) + (paid() ? 12 : 0) + (link() ? 7 : 0);
+        }
     }
 
     final Page page;
-    final Text title, subtitle, info, feedback, back, previous, next, total, enter, select, empty, later;
+    final Text title, subtitle, info, feedback, back, previous, next, more, total, enter, select, empty, later;
     final List<Card> cards;
     final List<Text> paragraphs;
     final Map<String, Text> headings = new LinkedHashMap<>();
@@ -41,15 +50,17 @@ final class MenuView implements UiComponent<Action> {
         this.page = page;
         var menu = page.menu();
         theme = palette(menu.getTheme());
-        Function<String, Text> expand = value -> Text.literal(LegacyConfigText.text(MenuActions.parsePlaceholders(player, value)));
-        title = menu.displayTitle(messages, value -> MenuActions.parsePlaceholders(player, value));
+        UnaryOperator<String> display = value -> MenuActions.parsePlaceholders(player, value).replace('\u00a7', '&');
+        Function<String, Text> expand = value -> Text.literal(LegacyConfigText.text(display.apply(value)));
+        title = menu.displayTitle(messages, display);
         subtitle = expand.apply(menu.getSubtitle());
-        paragraphs = MenuActions.parsePlaceholders(player, menu.getText()).stripTrailing().lines()
+        paragraphs = display.apply(menu.getText()).stripTrailing().lines()
                 .map(line -> Text.literal(LegacyConfigText.text(line))).toList();
         menu.getSections().forEach((id, value) -> headings.put(id, expand.apply(value)));
         back = Text.of(messages.key("menu.panel.back"));
         previous = Text.of(messages.key("menu.panel.previous"));
         next = Text.of(messages.key("menu.panel.next"));
+        more = Text.of(messages.key("menu.panel.more"));
         enter = Text.of(messages.key("menu.panel.enter"));
         select = Text.of(messages.key("menu.panel.select"));
         empty = Text.of(messages.key("menu.panel.empty"));
@@ -85,8 +96,10 @@ final class MenuView implements UiComponent<Action> {
             if (b.getCustomModelData() > 0) details.add(Text.of(messages.key("menu.panel.model"),
                     Arg.string("model", Integer.toString(b.getCustomModelData()))));
             details.forEach(text -> hint.appendNewline().append(messages.render(text, player)));
-            return new Card(b, name, lore.isEmpty() ? null : lore.getFirst(), reason, Text.literal(hint),
-                    new Action(b.getId(), page.index(), LegacyConfigText.plain(full)), reason == offline);
+            Component tooltip = hint.build();
+            return new Card(b, name, lore.isEmpty() ? null : lore.getFirst(), reason, Text.literal(tooltip),
+                    new Action(b.getId(), page.index(), LegacyConfigText.plain(full)), reason == offline,
+                    LegacyConfigText.plain(tooltip).getBytes(StandardCharsets.UTF_8).length);
         }).toList();
     }
 
@@ -102,7 +115,7 @@ final class MenuView implements UiComponent<Action> {
     }
 
     Layout<Action> layout() {
-        return Layout.<Action>builder(title).theme(Theme.DARK).noTitle()
+        return Layout.<Action>builder(MenuPages.panel(title)).theme(Theme.DARK).noTitle()
                 .style(LayoutPart.PLATE, (style, state) -> style.fill(INK).border(0x57647d))
                 .style(LayoutPart.LEAVE, (style, state) -> style.fill(CARD).textColor(MUTED)
                         .border(SLOT).borderWidth(1).radius(0).bold(false))

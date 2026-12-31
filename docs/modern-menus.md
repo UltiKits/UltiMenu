@@ -116,7 +116,21 @@ text: |
 Titles, headings, names, lore, text, subtitle and info accept `&` colors, `{player}` and
 PlaceholderAPI tokens. Commands support the same variables. Install the matching expansions
 for tokens such as `%server_online%` and `%vault_eco_balance%`, or omit them.
-Display values refresh on open and redraw. Use fixed permission names, bindings and filenames.
+The menu reads colors returned by placeholders, including `§` codes. Panel text and
+tooltips keep bold and colors, with contrast adjustments on the panel. Italic, underline
+and strikethrough appear only in plain dialogs.
+
+Each opening, page change or redraw refreshes the entire menu, including placeholders
+on other pages and a balance check for each accessible paid option. Split large shops
+into submenus if these lookups are slow. Cards with detailed hints or several badges
+may use fewer than eight slots per page. Use fixed permission names, bindings and filenames.
+
+### Run a command that opens a dialog
+
+Keep `close-on-click: true` (the default) and omit `open-menu`. The menu closes before
+running the command. With `close-on-click: false` or a submenu destination, a redraw
+can cover a vanilla or third-party dialog opened directly by the command. A paid
+command can still charge the player in that case.
 
 ## Charge for a button
 
@@ -140,7 +154,9 @@ Use the exact registered case. A missing command, unavailable economy, insuffici
 or failed withdrawal prevents execution. Free buttons still work without Vault.
 A registered command may have effects even when it refuses the sender or returns failure.
 The charge stands in that case. A thrown exception stops the sequence and triggers one
-refund attempt. Skipped delivery after disconnection can also trigger a refund.
+refund attempt. If the player closes the menu, dies or disconnects after payment but
+before the command task starts, the menu skips the command and requests a refund.
+Online players receive a message with the refund outcome.
 Earlier effects remain. If a refund fails or is uncertain, check the server log and
 account history before adjusting the balance.
 

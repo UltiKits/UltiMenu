@@ -11,6 +11,7 @@ import org.bukkit.Material;
 import java.text.BreakIterator;
 
 import static com.ultikits.plugins.menu.gui.MenuArt.*;
+import static com.ultikits.plugins.menu.gui.MenuPages.panel;
 import static com.ultikits.ultitools.ui.layout.FontSize.*;
 
 final class MenuPanel {
@@ -28,7 +29,7 @@ final class MenuPanel {
         accent = view.theme.accent();
         int available = (pages.count > 1 ? 179 : 286) - (view.page.parent() == null ? 2 : 81) - 12;
         banner = view.feedback != null && (!pages.footer
-                || scope.width(Text.plain(scope.plain(view.feedback)), BODY, false) > available);
+                || scope.width(Text.plain(scope.plain(pages.display(view.feedback))), BODY, false) > available);
         canvas = Canvas.builder(288, pages.height);
     }
 
@@ -55,7 +56,8 @@ final class MenuPanel {
                 else if (height == 63) mini(card);
                 else normal(card, width, height);
                 // No persistent key: an old click must never carry across a redraw.
-                root.at(x, y - 3, Node.target(card.name(), card.action(), canvas.build()).hint(card.hint()));
+                root.at(x, y - 3, Node.target(pages.display(card.name()), card.action(), canvas.build())
+                        .hint(panel(card.hint())));
                 canvas = root;
                 x += width == 92 ? 98 : 146;
             }
@@ -101,7 +103,7 @@ final class MenuPanel {
 
     // Keep legacy colors only where they contrast with the actual surface.
     private int label(int x, int y, Text original, FontSize size, int limit, int color, int bg, boolean bold, boolean hint) {
-        Text text = Text.literal(readable(scope.resolve().apply(scope.singleLine(original)), bg));
+        Text text = Text.literal(readable(scope.resolve().apply(pages.display(original)), bg));
         while (size != SMALL && scope.width(text, size, bold) > limit) size = FontSize.values()[size.ordinal() - 1];
         boolean shortened = scope.width(text, size, bold) > limit;
         if (shortened) {
@@ -115,12 +117,12 @@ final class MenuPanel {
             text = Text.literal(Component.empty().append(scope.resolve().apply(scope.prefix(text, end))).append(Component.text("...")));
         }
         Node<Action> line = Node.<Action>text(text).size(size).color(color).bold(bold);
-        canvas.at(x, y, shortened && hint ? Node.hover(text, original, line) : line);
+        canvas.at(x, y, shortened && hint ? Node.hover(text, panel(original), line) : line);
         return scope.width(text, size, bold);
     }
 
     private void center(int mid, int y, Text text, FontSize size, int width, int color, int bg) {
-        int len = scope.width(scope.singleLine(text), size, true);
+        int len = scope.width(pages.display(text), size, true);
         label(mid - Math.min(len, width) / 2, y, text, size, width, color, bg, true, false);
     }
 
@@ -129,7 +131,7 @@ final class MenuPanel {
         tile(0, 2, 288, 27, sky);
         if (banner) {
             // A result replaces the scenery when it would be clipped by the navigation controls.
-            var lines = pages.wrap(Text.plain(scope.plain(scope.singleLine(view.feedback))), 245);
+            var lines = pages.wrap(Text.plain(scope.plain(pages.display(view.feedback))), 245);
             int start = view.page.offset() < lines.size() ? view.page.offset() : 0;
             int color = view.error ? RED : GREEN;
             if (view.error) lock(6, 11);
@@ -138,17 +140,17 @@ final class MenuPanel {
                 label(18, 9 + (i - start) * 9, lines.get(i), BODY, 245, color, sky, false, false);
             if (lines.size() > 2) {
                 int next = start + 2 < lines.size() ? start + 2 : 0;
-                canvas.at(266, 3, Node.target(view.next, Action.page(-2 - next), Node.space(21, 22)));
+                canvas.at(266, 3, Node.target(view.more, Action.page(-2 - next), Node.space(21, 22)));
                 arrow(275, 12, accent, true);
             }
             rect(1, 28, 286, 1, color);
             return;
         }
         Text info = view.info;
-        int right = scope.width(info, BODY, false);
-        boolean sub = !scope.plain(view.subtitle).isBlank();
+        int right = scope.width(pages.display(info), BODY, false);
+        boolean sub = !scope.plain(pages.display(view.subtitle)).isBlank();
         FontSize size = sub ? MEDIUM : TITLE;
-        int left = Math.max(scope.width(view.title, size, true), scope.width(view.subtitle, SMALL, false));
+        int left = Math.max(scope.width(pages.display(view.title), size, true), scope.width(pages.display(view.subtitle), SMALL, false));
         int shift = left > 84 && right <= 59 ? 12 : 0;
         int room = right == 0 ? 154 : 84 + shift;
         var art = scene(view.page.menu().getScene(), view.theme);
@@ -249,7 +251,7 @@ final class MenuPanel {
         for (int k = 0; k < 5; k++) rect(267 + k, 49 + k, 9 - 2 * k, 1, PAPER);
         int y = 45;
         for (var line : pages.lines) {
-            if (!scope.plain(line.text()).isBlank())
+            if (!scope.plain(pages.display(line.text())).isBlank())
                 label(19, y, line.text(), BODY, 245, line.heading() ? 0x81432a : 0x372937, PAPER, line.heading(), false);
             y += 9;
         }
@@ -285,7 +287,7 @@ final class MenuPanel {
         if (view.feedback != null && !banner) {
             if (view.error) lock(x, y + 1);
             else mark(x, y + 1, GREEN, "0000011", "0000110", "1001100", "1111000", "0110000");
-            label(x + 12, y, Text.plain(scope.plain(view.feedback)), BODY, edge - x - 12, view.error ? RED : GREEN, INK, false, true);
+            label(x + 12, y, Text.plain(scope.plain(pages.display(view.feedback))), BODY, edge - x - 12, view.error ? RED : GREEN, INK, false, true);
         } else if (pages.count > 1 && !view.cards.isEmpty()) label(x, y, view.total, BODY, edge - x, MUTED, INK, false, true);
     }
 

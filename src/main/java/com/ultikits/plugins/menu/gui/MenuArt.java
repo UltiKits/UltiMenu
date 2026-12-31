@@ -71,8 +71,9 @@ final class MenuArt {
     static Node<Action> scene(String name, Palette theme) { return ART.get(name + theme.sky); }
 
     static int iconLayers(Material item) {
-        var art = ART.get(item.name().toLowerCase(Locale.ROOT));
-        return art instanceof Node.Stack<?> stack ? stack.layers().size() : 1;
+        String key = item.name().toLowerCase(Locale.ROOT);
+        if (ICONS.contains(key)) return 1;
+        return ART.get(key) instanceof Node.Stack<?> stack ? stack.layers().size() : 4;
     }
 
     static Node<Action> icon(Material item) {

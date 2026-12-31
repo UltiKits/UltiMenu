@@ -5,6 +5,7 @@ import com.google.gson.JsonSerializer;
 import com.ultikits.plugins.menu.*;
 import com.ultikits.plugins.menu.gui.ModernMenu.Page;
 import com.ultikits.plugins.menu.services.MenuService;
+import com.ultikits.plugins.menu.text.LegacyConfigText;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.time.TestTime;
@@ -13,6 +14,7 @@ import com.ultikits.ultitools.testkit.ui.TestLayout;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import net.kyori.adventure.text.Component;
+import me.clip.placeholderapi.PlaceholderAPI;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.ChoiceOption;
 import com.ultikits.ultitools.ui.layout.*;
@@ -32,6 +34,7 @@ import java.util.Locale;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mockStatic;
 
 @UltiToolsTest(PluginMain.class)
 class MenuViewTest {
@@ -110,6 +113,99 @@ class MenuViewTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12})
+    void directTextPagesArePanels(int lines, ServerMock server, TestDialogs dialogs) throws Exception {
+        page("title: Rules\ntext: |\n" + "  One line of the rules.\n".repeat(lines));
+        assertThat(server.dispatchCommand(player, "menu town")).isTrue();
+        new TestTime(server).advanceTicks(6);
+        assertThat(dialogs.layout(player).orElseThrow().lines()).contains("One line of the rules.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"title", "name", "lore", "hint", "section", "info", "subtitle", "text"})
+    void decorationsKeepThePanel(String field, ServerMock server, TestDialogs dialogs) throws Exception {
+        String styled = "'&n&o&mDecorated'";
+        String yaml = switch (field) {
+            case "name" -> "buttons: {a: {item: BOOK, name: " + styled + "}}";
+            case "hint" -> "buttons: {a: {item: BOOK, name: Decorated, lore: [First, " + styled + "]}}";
+            case "lore" -> "buttons: {a: {item: BOOK, lore: [" + styled + "]}}";
+            case "section" -> "sections: {a: {title: " + styled + ", buttons: {b: {item: BOOK}}}}";
+            default -> field + ": " + styled;
+        };
+        page(yaml);
+        assertThat(server.dispatchCommand(player, "menu town")).isTrue();
+        new TestTime(server).advanceTicks(6);
+        assertThat(dialogs.layout(player).orElseThrow().lines()).contains("Decorated");
+    }
+
+    @Test
+    void decoratedTooltipRetainsDetailsAndPlainStyle() throws Exception {
+        var view = new MenuView(messages, player, menus, page(
+                "buttons: {a: {item: BOOK, name: Book, lore: [First, '&a&l&oSecond']}}"));
+        var original = view.cards.getFirst().hint();
+        var preview = MenuPages.panel(original);
+        assertThat(LegacyConfigText.plain(messages.render(preview, player)))
+                .isEqualTo(LegacyConfigText.plain(messages.render(original, player))).endsWith("First\nSecond");
+        var serializer = net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacyAmpersand();
+        assertThat(serializer.serialize(messages.render(original, player))).contains("&oSecond");
+        assertThat(serializer.serialize(messages.render(preview, player))).endsWith("&a&lSecond");
+        check(view.page);
+    }
+
+    @Test
+    void placeholderFormattingInModernText() throws Exception {
+        try (var papi = mockStatic(PlaceholderAPI.class)) {
+            papi.when(() -> PlaceholderAPI.setPlaceholders(player, "%prefix%"))
+                    .thenReturn("\u00a7a[VIP] Steve");
+            var current = page("""
+                    title: '%prefix%'
+                    subtitle: '%prefix%'
+                    info: '%prefix%'
+                    sections:
+                      a:
+                        title: '%prefix%'
+                        buttons:
+                          b: {item: BOOK, name: '%prefix%', lore: ['%prefix%']}
+                    """);
+            var view = new MenuView(messages, player, menus, current);
+            var card = view.cards.getFirst();
+            for (var t : List.of(view.title, view.info, view.subtitle, view.headings.get("a"), card.name(), card.lore()))
+                assertThat(LegacyConfigText.plain(messages.render(t, player))).isEqualTo("[VIP] Steve");
+            assertThat(card.action().name()).isEqualTo("[VIP] Steve");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void plainNavigationHasDistinctLabels(String lang) throws Exception {
+        MenuTestLog.language(lang, lang);
+        var view = new MenuView(messages, player, menus, page(cards(20)).at(1));
+        var layout = view.layout();
+        var scope = TestLayout.scope(layout, Locale.US, text -> messages.render(text, player));
+        var labels = TestLayout.plainPages(layout, scope).stream().filter(Choice.class::isInstance).map(Choice.class::cast)
+                .flatMap(c -> ((List<?>) c.options()).stream()).map(o -> scope.plain(((ChoiceOption<?>) o).label())).toList();
+        assertThat(labels).contains(lang.equals("en") ? "Previous menu page" : "菜单上一页",
+                lang.equals("en") ? "Next menu page" : "菜单下一页");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"BOOK", "SHIELD"})
+    void expensiveBadgesAndLinksLeaveRoomForHints(String item) throws Exception {
+        String description = "Long description with extra details. ".repeat(8);
+        var menu = page("scene: grove\n" + cards(16).replace("item: BOOK", "item: " + item
+                + ", price: 123, custom-model-data: 17, open-menu: town, lore: ['" + description + "', more, more]"));
+        var first = new Page(menu.menu(), 0, menu, null, false);
+        int total = 0;
+        int count = check(first).count;
+        for (int i = 0; i < count; i++) {
+            var rows = check(first.at(i)).rows;
+            assertThat(rows).hasSize(2);
+            total += rows.stream().mapToInt(row -> row.cards().size()).sum();
+        }
+        assertThat(total).isEqualTo(16);
+    }
+
     @Test
     void eightDetailedTooltips() throws Exception {
         String description = "Long description with extra details. ".repeat(8);
@@ -118,7 +214,9 @@ class MenuViewTest {
         var page = page(yaml);
         var dense = check(new Page(page.menu(), 1, page.at(0), null, false));
         assertThat(dense.count).isGreaterThan(3);
-        var standard = page(yaml.replace("COMPASS", "BOOK"));
+        var detailed = page(yaml.replace("COMPASS", "BOOK"));
+        assertThat(check(new Page(detailed.menu(), 1, detailed.at(0), null, false)).rows).hasSizeLessThan(4);
+        var standard = page(yaml.replace("COMPASS, price: 123, custom-model-data: 17", "BOOK"));
         var full = check(new Page(standard.menu(), 1, standard.at(0), null, false));
         assertThat(full.rows).hasSize(4);
     }
@@ -242,7 +340,7 @@ class MenuViewTest {
         page(cards(12).replace("name: Book9", "name: Book9, open-menu: child"));
         assertThat(server.dispatchCommand(player, "menu town")).isTrue();
         time.advanceTicks(5);
-        for (String name : List.of("Next", "Book9", "Back")) {
+        for (String name : List.of("Next menu page", "Book9", "Back")) {
             dialogs.clickName(player, name);
             time.advanceTicks(10);
         }

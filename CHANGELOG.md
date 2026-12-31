@@ -5,10 +5,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [5.1.0] - 2027-01-01
 
-- New English and Chinese classic examples use the default chest title color and leave more room for the player name. Existing menus stay unchanged.
-- 新生成的中英文经典示例菜单使用箱子默认标题颜色，为玩家名留出更多空间。已有菜单保持不变。
+UltiMenu 5.1.0 requires UltiTools-API 7.15.0 or later. To upgrade from 5.0.0, stop the server,
+back up your configuration and data, replace the UltiMenu JAR and restart the server.
+Your settings and saved data need no changes. If upgrading from an earlier version, read the 5.0.0 section first.
+
+- Newly generated classic example menus use the default chest title color. The shorter titles
+  `Menu - {player}` and `菜单 - {player}` leave more room for the player’s name.
+  Existing menus, including customized titles and colors, stay unchanged.
+
+UltiMenu 5.1.0 需要 UltiTools-API 7.15.0 或更高版本。从 5.0.0 升级时，请先停服，备份配置和数据，
+替换 UltiMenu JAR 后再启动。设置和已保存的数据均无需改动。从更早版本升级时，请先阅读 5.0.0 一节。
+
+- 新生成的经典示例菜单使用箱子默认标题颜色。英文标题缩短为 `Menu - {player}`，中文标题缩短为
+  `菜单 - {player}`，为玩家名留出更多空间。已有菜单保持不变，自定义标题和颜色不会被覆盖。
 
 ## [5.0.0] - 2026-12-31
 

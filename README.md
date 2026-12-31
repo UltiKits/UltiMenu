@@ -122,7 +122,8 @@ click_cooldown_ms: 200
 
 ```yaml
 # 菜单标题，支持颜色代码和 PlaceholderAPI
-title: "&6&l服务器菜单"
+# 箱子标题背景为浅灰色，请避免金色、黄色、白色和浅灰色文字。
+title: "菜单 - {player}"
 
 # 菜单大小（必须是9的倍数：9/18/27/36/45/54）
 size: 27

@@ -1121,7 +1121,7 @@ class MenuServiceImplTest {
             YamlConfiguration example = loadShippedExample();
 
             // Control: the probe reads the real shipped file (its title and bind key are there).
-            assertThat(example.getString("title")).contains("Server Menu");
+            assertThat(example.getString("title")).isEqualTo("Menu - {player}");
             assertThat(example.contains("bind-item")).isTrue();
 
             assertThat(example.contains("command")).isFalse();
@@ -1204,7 +1204,7 @@ class MenuServiceImplTest {
 
             assertThat(copied).isEqualTo(shipped("menus/zh/example.yml"));
             assertThat(YamlConfiguration.loadConfiguration(new java.io.StringReader(copied)).getString("title"))
-                    .contains("服务器菜单");
+                    .isEqualTo("菜单 - {player}");
         }
 
         @Test
@@ -1214,7 +1214,7 @@ class MenuServiceImplTest {
 
             assertThat(copied).isEqualTo(shipped("menus/en/example.yml"));
             assertThat(YamlConfiguration.loadConfiguration(new java.io.StringReader(copied)).getString("title"))
-                    .contains("Server Menu");
+                    .isEqualTo("Menu - {player}");
         }
 
         @Test
@@ -1253,6 +1253,18 @@ class MenuServiceImplTest {
                 assertThat(button.getName() + button.getLore()).as("no PlaceholderAPI").doesNotContain("%");
             });
             assertThat(log.messages(Level.WARNING)).isEmpty();
+        }
+
+        @Test
+        void existingExampleKeepsItsCustomTitle() throws IOException {
+            MenuTestLog.language("en", "en");
+            String original = "title: '&6&lMy Shop &r&7- {player}'\nsize: 9\nbuttons: {}\n";
+            writeMenuYaml("example.yml", original);
+
+            createService();
+
+            assertThat(Files.readString(new File(menusFolder, "example.yml").toPath())).isEqualTo(original);
+            assertThat(service.getMenu("example").getTitle()).isEqualTo("&6&lMy Shop &r&7- {player}");
         }
 
         @Test

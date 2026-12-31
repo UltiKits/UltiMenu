@@ -5,6 +5,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+- New English and Chinese classic examples use the default chest title color and leave more room for the player name. Existing menus stay unchanged.
+- 新生成的中英文经典示例菜单使用箱子默认标题颜色，为玩家名留出更多空间。已有菜单保持不变。
+
 ## [5.0.0] - 2026-12-31
 
 UltiMenu 5.0.0 requires UltiTools-API 7.15.0 or later. Stop the server and back up

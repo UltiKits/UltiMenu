@@ -30,7 +30,7 @@ class UltiMenuPlayerIT {
         this.server = server;
         menu("control", "Paid control");
         menu("refund", "Refund probe");
-        assertThat(server.console("menu reload")).containsAnyOf("Reloaded 3 menus", "已重新加载 3 个菜单");
+        assertThat(server.console("menu reload")).containsAnyOf("Reloaded 4 menus", "已重新加载 4 个菜单");
         join();
 
         everyExampleButtonWorksOnANewServer();

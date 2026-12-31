@@ -5,6 +5,19 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+- Add [modern menus](docs/modern-menus.md) with automatic layout, sections, featured buttons,
+  text pages and plain dialogs. Set `style: modern` per file. Existing chest menus keep their
+  slots. Paid buttons charge on click. New installations include `quick.yml`.
+- After a modern menu first appears, players may see an optional resource pack prompt on
+  later joins. Set `dialog-panel.mode` to `"off"` in the framework configuration to disable
+  the prompt and use plain dialogs. Requires UltiTools-API 7.15.0 or later.
+- 新增现代菜单，单个文件写 `style: modern` 即可自动排版、分区和分页，支持主推按钮和文字页。
+  旧菜单仍用箱子，点击收费按钮直接扣款。新安装附带 `quick.yml`。
+- 首次显示现代菜单后，玩家以后进服时可能看到可选材质包提示。将框架配置的
+  `dialog-panel.mode` 设为 `"off"` 可关闭提示并统一使用普通对话框。需要 UltiTools-API 7.15.0 或更高版本。
+
 ## [4.0.3] - 2026-12-25
 
 UltiMenu 4.0.3 requires UltiTools-API 7.8.0 or later. If you skipped any of the

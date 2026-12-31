@@ -80,6 +80,71 @@ class MenuServiceImplTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"subtitle: [bad]", "info: {bad: value}", "scene: tower", "theme: '#abcd'",
+            "text: [bad]", "text: conflict", "sections: [bad]", "sections: {bad: 1}",
+            "sections: {bad: {title: [bad]}}", "sections: {bad: {buttons: [bad]}}",
+            "sections: {bad: {unknown: 1}}", "unknown: true"})
+    void invalidModernOptionIsIsolated(String bad) throws IOException {
+        writeMenuYaml("town.yml", "style: modern\nbuttons: {ok: {item: BOOK}}\n" + bad);
+        var menu = createService().getMenu("town");
+        assertThat(menu.isModern()).isTrue();
+        assertThat(menu.getButtons()).containsOnlyKeys("ok");
+        assertThat(menu.getSubtitle() + menu.getInfo() + menu.getText()).isEmpty();
+        assertThat(menu.getSections().values()).allMatch(String::isEmpty);
+        assertThat(menu.getTheme()).isEqualTo("snow");
+        assertThat(menu.getScene()).isEqualTo("lift");
+        assertThat(log.messages(Level.WARNING)).singleElement().asString()
+                .contains("town.yml", bad.split(":")[0]);
+    }
+
+    @Test
+    void invalidModernGroupsAndButtonKeysWarnWithPath() throws IOException {
+        writeMenuYaml("town.yml", """
+                style: modern
+                buttons: bad
+                sections:
+                  area:
+                    buttons:
+                      book: {item: BOOK, featured: "true", unknown: bad}
+                      good: {item: MAP, featured: true}
+                      invalid: {item: BOOK, price: "1"}
+                """);
+        var buttons = createService().getMenu("town").getButtons();
+        assertThat(buttons.keySet()).containsExactly("area.book", "area.good");
+        assertThat(buttons.get("area.book").isFeatured()).isFalse();
+        assertThat(buttons.get("area.good").isFeatured()).isTrue();
+        assertThat(String.join(" ", log.messages(Level.WARNING))).contains("buttons", "area.invalid",
+                "sections.area.buttons.book.featured", "sections.area.buttons.book.unknown");
+    }
+
+    @Test
+    void invalidStyleUsesChestRules() throws IOException {
+        writeMenuYaml("town.yml", "style: Modern\nsize: 9\nbuttons: {ok: {item: BOOK, position: 8}}");
+        var menu = createService().getMenu("town");
+        assertThat(menu.isModern()).isFalse();
+        assertThat(menu.getButtons().get("ok").getPosition()).isEqualTo(8);
+        assertThat(log.messages(Level.WARNING)).singleElement().asString().contains("style", "town.yml");
+    }
+
+    @Test
+    void modernMenusIgnoreChestCoordinatesAndKeepFileOrder() throws IOException {
+        writeMenuYaml("town.yml", """
+                style: modern
+                size: 7
+                buttons:
+                  z: {item: DIAMOND, position: -1}
+                  a: {item: BOOK}
+                sections:
+                  more:
+                    buttons:
+                      a: {item: MAP}
+                """);
+        service.reload();
+        assertThat(service.getMenu("town")).isNotNull();
+        assertThat(service.getMenu("town").getButtons().keySet()).containsExactly("z", "a", "more.a");
+    }
+
     @Test
     void reloadRejectsPositionsBeforeIntegerConversion() throws IOException {
         writeMenuYaml("shop.yml", """
@@ -1166,6 +1231,10 @@ class MenuServiceImplTest {
                 "zh-CN,en,en"})
         void regionalLanguage(String language, String fallback, String expected) throws IOException {
             assertThat(firstStartExample(language, fallback)).isEqualTo(shipped("menus/" + expected + "/example.yml"));
+            assertThat(Files.readString(menusFolder.toPath().resolve("quick.yml")))
+                    .isEqualTo(shipped("menus/" + expected + "/quick.yml"));
+            assertThat(service.getMenu("quick").isModern()).isTrue();
+            assertThat(service.getMenu("quick").getButtons().keySet()).containsExactly("help", "list", "menus");
         }
 
         @ParameterizedTest
@@ -1195,6 +1264,7 @@ class MenuServiceImplTest {
             createService();
 
             assertThat(new File(menusFolder, "example.yml")).doesNotExist();
+            assertThat(new File(menusFolder, "quick.yml")).doesNotExist();
         }
 
         @Test

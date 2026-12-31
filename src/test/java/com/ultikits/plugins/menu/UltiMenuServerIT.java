@@ -26,7 +26,7 @@ class UltiMenuServerIT {
         assertThat(server.console("menu example")).containsAnyOf("Only players can open menus!", "只有玩家才能打开菜单！");
         assertThat(server.console("menu open example"))
                 .containsAnyOf("This command can only be performed in GAME!", "只有游戏内可以执行这个指令！");
-        assertThat(server.console("menu list")).contains("example");
+        assertThat(server.console("menu list")).contains("example", "quick");
 
         var fixture = server.directory().resolve("plugins/UltiTools/pluginConfig/UltiTools-Menu/menus/fixture.yml");
         Files.writeString(fixture, """
@@ -44,7 +44,7 @@ class UltiMenuServerIT {
                     item: DIAMOND
                     position: 5
                 """);
-        assertThat(server.console("menu reload")).containsAnyOf("Reloaded 2 menus", "已重新加载 2 个菜单");
+        assertThat(server.console("menu reload")).containsAnyOf("Reloaded 3 menus", "已重新加载 3 个菜单");
         server.assertCommandRegistered("menupaperfixture");
         server.assertCommandRegistered("ultimenu:menupaperfixture");
         assertThat(server.console("menu list")).contains("fixture - Paper smoke fixture");
@@ -55,7 +55,7 @@ class UltiMenuServerIT {
         }
 
         Files.writeString(fixture, "title: Paper smoke fixture\nsize: \"9\"\n");
-        assertThat(server.console("menu reload")).containsAnyOf("Reloaded 2 menus", "已重新加载 2 个菜单");
+        assertThat(server.console("menu reload")).containsAnyOf("Reloaded 3 menus", "已重新加载 3 个菜单");
         // The menu still loads, with the default size (UltiKits/UltiMenu#91).
         assertThat(Files.readString(server.consoleLog())).containsAnyOf(
                 "Ignoring size \"9\" in fixture.yml (expected an integer, without quotes). Using 27, so only positions 0-26 are valid",

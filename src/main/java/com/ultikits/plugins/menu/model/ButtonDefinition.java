@@ -9,6 +9,8 @@ import java.util.List;
 @Data
 public class ButtonDefinition {
     private String id;
+    private String section = "";
+    private boolean featured;
     private Material item = Material.STONE;
     private int position = 0;
     private String name = "";

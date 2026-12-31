@@ -1,0 +1,6 @@
+style: modern
+title: 随身手册
+buttons:
+  help: {item: BOOK, name: 帮助, player-commands: help}
+  list: {item: PAPER, name: 在线玩家, player-commands: list}
+  menus: {item: MAP, name: 更多菜单, player-commands: menu list}
